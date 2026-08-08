@@ -37,7 +37,7 @@ struct ClipDetailView: View {
 
     private var header: some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(nsImage: appIcon(for: clip.bundleID))
+            Image(nsImage: AppIconCache.icon(forBundleID: clip.bundleID))
                 .resizable()
                 .frame(width: 24, height: 24)
 
@@ -100,12 +100,5 @@ struct ClipDetailView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-    }
-
-    private func appIcon(for bundleID: String) -> NSImage {
-        if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
-            return NSWorkspace.shared.icon(forFile: appURL.path)
-        }
-        return NSImage(systemSymbolName: "app", accessibilityDescription: nil) ?? NSImage()
     }
 }

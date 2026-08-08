@@ -76,6 +76,11 @@ public struct Clip: Identifiable, Codable, Equatable, Hashable, Sendable {
         return appName
     }
 
+    /// Lowercased, joined fields used for panel search filtering.
+    public var searchBlob: String {
+        [text, appName, pageTitle ?? "", pageURL ?? ""].joined(separator: "\n").lowercased()
+    }
+
     public func withMarkdownPath(_ path: String) -> Clip {
         var copy = self
         copy.markdownPath = path

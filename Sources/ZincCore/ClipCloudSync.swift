@@ -1,5 +1,8 @@
 import CloudKit
 import Foundation
+#if os(macOS)
+import Security
+#endif
 
 @available(macOS 14.0, iOS 17.0, *)
 @MainActor
@@ -35,15 +38,20 @@ public final class ClipCloudSync: NSObject, ObservableObject {
     public var onRemoteUpserts: (([Clip]) -> Void)?
     public var onRemoteDeletes: ((Set<UUID>) -> Void)?
 
-    private let container: CKContainer
+    private var container: CKContainer?
     private var syncEngine: CKSyncEngine?
     private var pendingSaves: [UUID: Clip] = [:]
     private var pendingDeletes: Set<UUID> = []
     private var isRunning = false
     private let stateDefaultsKey = "zinc.cloudKitSyncEngineState"
+    private var sendBackoffUntil: Date?
+    private var sendBackoffSeconds: TimeInterval = 5
+    private var sendTask: Task<Void, Never>?
+    private var retryTask: Task<Void, Never>?
 
     private override init() {
-        container = CKContainer(identifier: ClipRecord.containerIdentifier)
+        // Do not create CKContainer here — missing iCloud entitlements traps (SIGTRAP)
+        // and kills launch on local builds signed without a provisioning profile.
         super.init()
     }
 
@@ -57,6 +65,14 @@ public final class ClipCloudSync: NSObject, ObservableObject {
 
     public func start() async {
         guard !isRunning else { return }
+
+        guard Self.hasCloudKitEntitlement else {
+            status = .unavailable("iCloud entitlements unavailable (rebuild with a provisioning profile)")
+            return
+        }
+
+        let container = CKContainer(identifier: ClipRecord.containerIdentifier)
+        self.container = container
 
         do {
             let accountStatus = try await container.accountStatus()
@@ -81,7 +97,14 @@ public final class ClipCloudSync: NSObject, ObservableObject {
     }
 
     public func stop() {
+        sendTask?.cancel()
+        sendTask = nil
+        retryTask?.cancel()
+        retryTask = nil
+        sendBackoffUntil = nil
+        sendBackoffSeconds = 5
         syncEngine = nil
+        container = nil
         isRunning = false
         pendingSaves.removeAll()
         pendingDeletes.removeAll()
@@ -89,51 +112,27 @@ public final class ClipCloudSync: NSObject, ObservableObject {
     }
 
     public func enqueueSave(_ clip: Clip) {
-        guard isRunning, let syncEngine else { return }
+        guard isRunning else { return }
         pendingDeletes.remove(clip.id)
         pendingSaves[clip.id] = clip
-        syncEngine.state.hasPendingUntrackedChanges = true
-        status = .syncing
-        Task {
-            do {
-                try await syncEngine.sendChanges()
-            } catch {
-                status = .error(error.localizedDescription)
-            }
-        }
+        requestSend()
     }
 
     public func enqueueDelete(ids: Set<UUID>) {
-        guard isRunning, let syncEngine, !ids.isEmpty else { return }
+        guard isRunning, !ids.isEmpty else { return }
         for id in ids {
             pendingSaves.removeValue(forKey: id)
             pendingDeletes.insert(id)
         }
-        syncEngine.state.hasPendingUntrackedChanges = true
-        status = .syncing
-        Task {
-            do {
-                try await syncEngine.sendChanges()
-            } catch {
-                status = .error(error.localizedDescription)
-            }
-        }
+        requestSend()
     }
 
     public func uploadAll(_ clips: [Clip]) {
-        guard isRunning, let syncEngine else { return }
+        guard isRunning else { return }
         for clip in clips {
             pendingSaves[clip.id] = clip
         }
-        syncEngine.state.hasPendingUntrackedChanges = true
-        status = .syncing
-        Task {
-            do {
-                try await syncEngine.sendChanges()
-            } catch {
-                status = .error(error.localizedDescription)
-            }
-        }
+        requestSend()
     }
 
     public func fetchChanges() {
@@ -148,9 +147,81 @@ public final class ClipCloudSync: NSObject, ObservableObject {
         }
     }
 
+    private func requestSend() {
+        guard isRunning, let syncEngine else { return }
+        guard !pendingSaves.isEmpty || !pendingDeletes.isEmpty else { return }
+
+        if let backoff = sendBackoffUntil, Date() < backoff {
+            scheduleRetryAfterBackoff()
+            return
+        }
+
+        guard sendTask == nil else { return }
+
+        syncEngine.state.hasPendingUntrackedChanges = true
+        status = .syncing
+
+        sendTask = Task { @MainActor in
+            defer { self.sendTask = nil }
+            do {
+                try await syncEngine.sendChanges()
+                self.sendBackoffUntil = nil
+                self.sendBackoffSeconds = 5
+            } catch {
+                self.status = .error(error.localizedDescription)
+                let delay = self.sendBackoffSeconds
+                self.sendBackoffSeconds = min(self.sendBackoffSeconds * 2, 300)
+                self.sendBackoffUntil = Date().addingTimeInterval(delay)
+                self.scheduleRetryAfterBackoff()
+            }
+        }
+    }
+
+    private func scheduleRetryAfterBackoff() {
+        guard retryTask == nil else { return }
+        guard let backoff = sendBackoffUntil else { return }
+        let delay = max(0, backoff.timeIntervalSinceNow)
+
+        retryTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(delay))
+            self.retryTask = nil
+            if !self.pendingSaves.isEmpty || !self.pendingDeletes.isEmpty {
+                self.requestSend()
+            }
+        }
+    }
+
     private func ensureZoneExists() async throws {
+        guard let container else { return }
         let zone = CKRecordZone(zoneID: ClipRecord.zoneID)
         _ = try await container.privateCloudDatabase.modifyRecordZones(saving: [zone], deleting: [])
+    }
+
+    /// True when the running binary was signed with CloudKit iCloud entitlements.
+    /// Creating `CKContainer` without them traps the process (SIGTRAP) on macOS.
+    private static var hasCloudKitEntitlement: Bool {
+        #if os(macOS)
+        var code: SecCode?
+        guard SecCodeCopySelf([], &code) == errSecSuccess, let code else { return false }
+
+        var staticCode: SecStaticCode?
+        guard SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode else {
+            return false
+        }
+
+        var info: CFDictionary?
+        let flags = SecCSFlags(rawValue: kSecCSSigningInformation)
+        guard SecCodeCopySigningInformation(staticCode, flags, &info) == errSecSuccess,
+              let info = info as NSDictionary?,
+              let entitlements = info[kSecCodeInfoEntitlementsDict] as? [String: Any]
+        else {
+            return false
+        }
+
+        return entitlements["com.apple.developer.icloud-services"] != nil
+        #else
+        return true
+        #endif
     }
 
     private func accountStatusMessage(_ status: CKAccountStatus) -> String {

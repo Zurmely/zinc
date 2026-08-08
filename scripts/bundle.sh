@@ -43,10 +43,10 @@ cp "$ROOT/Resources/Info.plist" "$CONTENTS/Info.plist"
 cp "$ROOT/Resources/MenubarIcon.svg" "$RESOURCES/MenubarIcon.svg"
 
 ICON_SOURCE="$ROOT/Resources/zincIcon.icon"
+ICON_OUT=""
 if [[ -d "$ICON_SOURCE" ]]; then
   echo "Compiling app icon..."
   ICON_OUT="$(mktemp -d)"
-  trap 'rm -rf "$ICON_OUT"' EXIT
   xcrun actool "$ICON_SOURCE" \
     --compile "$ICON_OUT" \
     --platform macosx \
@@ -75,10 +75,39 @@ if [[ -z "$IDENTITY" ]]; then
     | head -n 1 || true)"
 fi
 
-ENTITLEMENTS="$ROOT/Resources/Zinc.entitlements"
-if [[ ! -f "$ENTITLEMENTS" ]]; then
-  echo "error: missing entitlements file at $ENTITLEMENTS" >&2
+ENTITLEMENTS_SRC="$ROOT/Resources/Zinc.entitlements"
+if [[ ! -f "$ENTITLEMENTS_SRC" ]]; then
+  echo "error: missing entitlements file at $ENTITLEMENTS_SRC" >&2
   exit 1
+fi
+
+ENTITLEMENTS=""
+cleanup() {
+  [[ -n "${ICON_OUT:-}" ]] && rm -rf "$ICON_OUT"
+  [[ -n "${ENTITLEMENTS:-}" ]] && rm -f "$ENTITLEMENTS"
+}
+trap cleanup EXIT
+
+# codesign does not expand Xcode build settings. For local builds without a
+# provisioning profile, drop restricted iCloud entitlements — otherwise launchd
+# kills the app (POSIX 163 / "application cannot be opened").
+ENTITLEMENTS="$(mktemp -t zinc-entitlements).plist"
+cp "$ENTITLEMENTS_SRC" "$ENTITLEMENTS"
+
+TEAM_ID="$(security find-certificate -a -c "Apple Development" -p 2>/dev/null \
+  | openssl x509 -noout -subject 2>/dev/null \
+  | sed -n 's/.*OU = \([A-Z0-9]*\).*/\1/p' \
+  | head -n 1 || true)"
+TEAM_ID="${TEAM_ID:-WXNQKK9Q8F}"
+sed -i '' "s/\$(TeamIdentifierPrefix)/${TEAM_ID}./g" "$ENTITLEMENTS"
+
+if [[ -z "${PROVISIONING_PROFILE_PATH:-}" ]]; then
+  echo "Local build: signing without iCloud entitlements (set PROVISIONING_PROFILE_PATH to keep them)"
+  /usr/libexec/PlistBuddy -c 'Delete :com.apple.developer.icloud-container-identifiers' "$ENTITLEMENTS" 2>/dev/null || true
+  /usr/libexec/PlistBuddy -c 'Delete :com.apple.developer.icloud-services' "$ENTITLEMENTS" 2>/dev/null || true
+  /usr/libexec/PlistBuddy -c 'Delete :com.apple.developer.ubiquity-kvstore-identifier' "$ENTITLEMENTS" 2>/dev/null || true
+else
+  cp "$PROVISIONING_PROFILE_PATH" "$CONTENTS/embedded.provisionprofile"
 fi
 
 if [[ -n "$IDENTITY" ]]; then
@@ -86,6 +115,7 @@ if [[ -n "$IDENTITY" ]]; then
   codesign -s "$IDENTITY" --force --deep --options runtime --entitlements "$ENTITLEMENTS" "$APP"
 else
   echo "warning: no Apple Development identity found — falling back to ad-hoc" >&2
+  echo "warning: Accessibility permission will need re-granting after each rebuild" >&2
   codesign -s - --force --deep --identifier "com.zurmely.zinc" --entitlements "$ENTITLEMENTS" "$APP"
 fi
 
@@ -97,6 +127,8 @@ if [[ -x "$ROOT/scripts/verify-release.sh" ]]; then
 fi
 
 codesign -dv "$APP" 2>&1 | sed -n '1,12p' || true
+echo "=== Entitlements embedded ==="
+codesign -d --entitlements - "$APP" 2>/dev/null || true
 
 echo "Built $APP"
 echo "Run: open $APP"
