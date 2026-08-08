@@ -17,6 +17,8 @@ final class ShiftShiftMonitor {
     private var isCapturing = false
     private var modifierPressStartedAt: Date?
 
+    private let accessibilityPollInterval: TimeInterval = 5.0
+
     var onDoubleShift: (() -> Void)?
     var onMonitoringBecameActive: (() -> Void)?
     private(set) var isMonitoring = false
@@ -27,7 +29,7 @@ final class ShiftShiftMonitor {
     func start() {
         wasWaitingForPermission = !Permissions.isAccessibilityTrusted
         installMonitorsIfPossible()
-        startAccessibilityPolling()
+        startAccessibilityPollingIfNeeded()
     }
 
     func stop() {
@@ -61,6 +63,10 @@ final class ShiftShiftMonitor {
 
         isMonitoring = globalMonitor != nil
 
+        if isMonitoring {
+            stopAccessibilityPolling()
+        }
+
         if isMonitoring && wasWaitingForPermission {
             wasWaitingForPermission = false
             DispatchQueue.main.async { [weak self] in
@@ -79,11 +85,14 @@ final class ShiftShiftMonitor {
         globalMonitor = nil
         localMonitor = nil
         isMonitoring = false
+        startAccessibilityPollingIfNeeded()
     }
 
-    private func startAccessibilityPolling() {
-        accessibilityPollTimer?.invalidate()
-        accessibilityPollTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+    private func startAccessibilityPollingIfNeeded() {
+        guard accessibilityPollTimer == nil else { return }
+        guard !Permissions.isAccessibilityTrusted || globalMonitor == nil else { return }
+
+        accessibilityPollTimer = Timer.scheduledTimer(withTimeInterval: accessibilityPollInterval, repeats: true) { [weak self] _ in
             guard let self else { return }
             if Permissions.isAccessibilityTrusted {
                 if self.globalMonitor == nil, self.settings.doubleShiftEnabled {
@@ -95,6 +104,11 @@ final class ShiftShiftMonitor {
                 self.wasWaitingForPermission = true
             }
         }
+    }
+
+    private func stopAccessibilityPolling() {
+        accessibilityPollTimer?.invalidate()
+        accessibilityPollTimer = nil
     }
 
     private func handle(_ event: NSEvent) {

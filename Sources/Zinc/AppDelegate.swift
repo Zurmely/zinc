@@ -62,11 +62,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func setupStatusItem() {
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        // Create once at launch only. Never recreate from a runloop callback — doing so
+        // causes infinite NSStatusBarWindow allocation (port leak) on macOS 26.
+        guard statusItem == nil else { return }
 
-        if let button = statusItem?.button {
-            button.image = Self.menuBarImage()
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        item.autosaveName = "ZincStatusItem"
+        item.isVisible = true
+
+        if let button = item.button {
+            let image = Self.menuBarImage()
+            button.image = image
             button.image?.isTemplate = true
+            button.setAccessibilityTitle("Zinc")
         }
 
         let menu = NSMenu()
@@ -82,7 +90,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Zinc", action: #selector(quit), keyEquivalent: "q")
 
-        statusItem?.menu = menu
+        item.menu = menu
+        statusItem = item
     }
 
     private func setupMonitors() {

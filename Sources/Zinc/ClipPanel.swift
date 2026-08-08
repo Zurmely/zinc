@@ -255,12 +255,7 @@ final class ClipPanelViewModel: ObservableObject {
     func filteredClips(from clips: [Clip]) -> [Clip] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !query.isEmpty else { return clips }
-        return clips.filter { clip in
-            clip.text.lowercased().contains(query)
-                || clip.appName.lowercased().contains(query)
-                || (clip.pageTitle?.lowercased().contains(query) ?? false)
-                || (clip.pageURL?.lowercased().contains(query) ?? false)
-        }
+        return clips.filter { $0.searchBlob.contains(query) }
     }
 
     func moveFocus(by delta: Int, in clips: [Clip], extending: Bool = false) {

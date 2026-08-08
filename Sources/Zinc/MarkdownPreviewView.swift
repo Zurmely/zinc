@@ -144,6 +144,7 @@ struct MarkdownPreviewView: View {
         } else {
             imageURL = markdownBaseURL.deletingLastPathComponent().appendingPathComponent(relativePath)
         }
-        return NSImage(contentsOf: imageURL)
+        let scale = NSScreen.main?.backingScaleFactor ?? 2.0
+        return ImageThumbnailCache.thumbnail(at: imageURL, maxPixelSize: 480 * scale)
     }
 }

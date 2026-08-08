@@ -21,14 +21,10 @@ final class MarkdownPreviewStore: ObservableObject {
         }
 
         if let box = cache.object(forKey: clip.id.uuidString as NSString) {
-            documents[clip.id] = box.document
             return box.document
         }
 
-        let fallback = MarkdownDocument.fallback(from: clip.text)
-        documents[clip.id] = fallback
-        loadIfNeeded(for: clip)
-        return fallback
+        return MarkdownDocument.fallback(from: clip.text)
     }
 
     func loadIfNeeded(for clip: Clip) {

@@ -120,6 +120,9 @@ struct ClipListView: View {
                             isSelected: viewModel.selectedIDs.contains(clip.id)
                         )
                         .id(clip.id)
+                        .task(id: clip.id) {
+                            previewStore.loadIfNeeded(for: clip)
+                        }
                         .contentShape(Rectangle())
                         .onTapGesture(count: 2) {
                             viewModel.selectOnly(index: index, in: filteredClips)
@@ -303,7 +306,7 @@ private struct ClipRowView: View {
                     .foregroundStyle(.primary)
 
                 HStack(spacing: 6) {
-                    Image(nsImage: appIcon(for: clip.bundleID))
+                    Image(nsImage: AppIconCache.icon(forBundleID: clip.bundleID))
                         .resizable()
                         .frame(width: 12, height: 12)
                     Text(clip.contextLabel)
@@ -329,7 +332,7 @@ private struct ClipRowView: View {
                 .resizable()
                 .scaledToFill()
         } else {
-            Image(nsImage: appIcon(for: clip.bundleID))
+            Image(nsImage: AppIconCache.icon(forBundleID: clip.bundleID))
                 .resizable()
                 .scaledToFit()
                 .padding(6)
@@ -387,19 +390,11 @@ private struct ClipRowView: View {
         }
     }
 
-    private func appIcon(for bundleID: String) -> NSImage {
-        if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
-            return NSWorkspace.shared.icon(forFile: appURL.path)
-        }
-        return NSImage(systemSymbolName: "app", accessibilityDescription: nil) ?? NSImage()
-    }
-
     private func loadThumbnail(relativePath: String, markdownPath: String) -> NSImage? {
         let baseURL = VaultSettings.resolveMarkdownURL(markdownPath).deletingLastPathComponent()
         let imageURL = baseURL.appendingPathComponent(relativePath)
-        guard let image = NSImage(contentsOf: imageURL) else { return nil }
-        image.size = NSSize(width: 72, height: 72)
-        return image
+        let scale = NSScreen.main?.backingScaleFactor ?? 2.0
+        return ImageThumbnailCache.thumbnail(at: imageURL, maxPixelSize: 72 * scale)
     }
 }
 

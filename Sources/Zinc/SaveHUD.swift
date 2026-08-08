@@ -1,7 +1,7 @@
 import AppKit
 
 enum SaveHUD {
-    private static var hudWindow: NSWindow?
+    private static var chrome: HUDChrome?
     private static var dismissWorkItem: DispatchWorkItem?
     private static var clickMonitor: Any?
 
@@ -69,183 +69,24 @@ enum SaveHUD {
         recoveryAction: ZincError.RecoveryAction?
     ) {
         DispatchQueue.main.async {
-            dismiss()
+            dismissWorkItem?.cancel()
+            dismissWorkItem = nil
+            removeClickMonitor()
 
-            let screen = NSScreen.main ?? NSScreen.screens.first!
-            let height: CGFloat = 36
-            let horizontalPadding: CGFloat = 14
-            let stackSpacing: CGFloat = 8
-            let maxPreviewWidth: CGFloat = 280
-
-            let titleLabel = makeLabel(title, weight: .semibold, size: 12, color: .labelColor)
-            titleLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
-            titleLabel.setContentHuggingPriority(.required, for: .horizontal)
-            let titleWidth = measuredWidth(titleLabel)
-
-            let shouldExpand = expands && !(preview ?? "").isEmpty
-            var previewLabel: NSTextField?
-            var previewWidth: CGFloat = 0
-            var separator: NSTextField?
-            var separatorWidth: CGFloat = 0
-            var previewWidthConstraint: NSLayoutConstraint?
-            var separatorWidthConstraint: NSLayoutConstraint?
-            var contentWidthConstraint: NSLayoutConstraint?
-
-            if shouldExpand, let preview {
-                let label = makeLabel(preview, weight: .regular, size: 12, color: .secondaryLabelColor)
-                label.lineBreakMode = .byTruncatingTail
-                label.cell?.truncatesLastVisibleLine = true
-                label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-                label.alphaValue = 0
-                label.isHidden = true
-                previewWidth = min(max(measuredWidth(label), 1), maxPreviewWidth)
-                let widthConstraint = label.widthAnchor.constraint(equalToConstant: 0)
-                widthConstraint.isActive = true
-                previewWidthConstraint = widthConstraint
-                previewLabel = label
-
-                let dot = NSTextField(labelWithString: "·")
-                dot.font = .systemFont(ofSize: 12, weight: .semibold)
-                dot.textColor = .tertiaryLabelColor
-                dot.setContentHuggingPriority(.required, for: .horizontal)
-                dot.setContentCompressionResistancePriority(.required, for: .horizontal)
-                dot.alphaValue = 0
-                dot.isHidden = true
-                separatorWidth = max(measuredWidth(dot), 6)
-                let sepConstraint = dot.widthAnchor.constraint(equalToConstant: 0)
-                sepConstraint.isActive = true
-                separatorWidthConstraint = sepConstraint
-                separator = dot
-            }
-
-            let compactWidth = horizontalPadding * 2 + titleWidth
-            let expandedWidth: CGFloat = {
-                guard shouldExpand else { return compactWidth }
-                return compactWidth
-                    + stackSpacing
-                    + separatorWidth
-                    + stackSpacing
-                    + previewWidth
-            }()
-
-            let window = NSPanel(
-                contentRect: NSRect(x: 0, y: 0, width: compactWidth, height: height),
-                styleMask: [.borderless, .nonactivatingPanel],
-                backing: .buffered,
-                defer: false
-            )
-            window.isOpaque = false
-            window.backgroundColor = .clear
-            window.level = .statusBar
-            window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
-            window.hasShadow = true
-            window.isFloatingPanel = true
-            window.ignoresMouseEvents = true
-
-            let pill = makePillView(cornerRadius: height / 2)
-            pill.translatesAutoresizingMaskIntoConstraints = false
-
-            let content = NSView()
-            content.translatesAutoresizingMaskIntoConstraints = false
-            contentWidthConstraint = content.widthAnchor.constraint(equalToConstant: compactWidth)
-            contentWidthConstraint?.priority = .required
-            contentWidthConstraint?.isActive = true
-
-            let stack = NSStackView()
-            stack.orientation = .horizontal
-            stack.alignment = .centerY
-            // No spacing while compact — preview views are hidden/zero-width.
-            stack.spacing = 0
-            stack.translatesAutoresizingMaskIntoConstraints = false
-            stack.addArrangedSubview(titleLabel)
-
-            if let separator, let previewLabel {
-                stack.addArrangedSubview(separator)
-                stack.addArrangedSubview(previewLabel)
-            }
-
-            content.addSubview(stack)
-            NSLayoutConstraint.activate([
-                stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: horizontalPadding),
-                stack.centerYAnchor.constraint(equalTo: content.centerYAnchor),
-                content.heightAnchor.constraint(equalToConstant: height),
-            ])
-
-            installContent(content, in: pill)
-
-            let root = NSView(frame: NSRect(x: 0, y: 0, width: compactWidth, height: height))
-            root.addSubview(pill)
-            pill.frame = root.bounds
-            pill.autoresizingMask = [.width, .height]
-            window.contentView = root
-
-            let screenFrame = screen.visibleFrame
-            let y = screenFrame.minY + 52
-            func framed(_ width: CGFloat) -> NSRect {
-                NSRect(x: screenFrame.midX - width / 2, y: y, width: width, height: height)
-            }
-
-            window.setFrame(framed(compactWidth), display: true)
-            window.alphaValue = 0
-            window.orderFrontRegardless()
-
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.28
-                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                window.animator().alphaValue = 1
-            }
-
-            if playSound {
-                NSSound(named: "Tink")?.play()
-            }
-
-            hudWindow = window
-            installClickMonitor(clipID: clipID, recoveryAction: recoveryAction)
-
-            if shouldExpand,
-               let separator,
-               let previewLabel,
-               let previewWidthConstraint,
-               let separatorWidthConstraint,
-               let contentWidthConstraint {
-                // Hold on full "Saved to Zinc", then grow sideways into the preview.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
-                    guard hudWindow === window else { return }
-
-                    separator.isHidden = false
-                    previewLabel.isHidden = false
-
-                    NSAnimationContext.runAnimationGroup { context in
-                        context.duration = 0.48
-                        context.allowsImplicitAnimation = true
-                        context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                        stack.animator().spacing = stackSpacing
-                        separatorWidthConstraint.animator().constant = separatorWidth
-                        previewWidthConstraint.animator().constant = previewWidth
-                        contentWidthConstraint.animator().constant = expandedWidth
-                        separator.animator().alphaValue = 1
-                        previewLabel.animator().alphaValue = 1
-                        window.animator().setFrame(framed(expandedWidth), display: true)
-                    }
+            let hud = chrome ?? HUDChrome()
+            chrome = hud
+            hud.show(
+                title: title,
+                preview: preview,
+                playSound: playSound,
+                expands: expands,
+                onScheduleDismiss: { work in
+                    dismissWorkItem = work
+                },
+                onInstallClickMonitor: {
+                    installClickMonitor(clipID: clipID, recoveryAction: recoveryAction)
                 }
-            }
-
-            let hold: TimeInterval = shouldExpand ? 2.4 : 1.5
-            let work = DispatchWorkItem {
-                guard hudWindow === window else { return }
-                NSAnimationContext.runAnimationGroup({ context in
-                    context.duration = 0.28
-                    context.timingFunction = CAMediaTimingFunction(name: .easeIn)
-                    window.animator().alphaValue = 0
-                }, completionHandler: {
-                    window.orderOut(nil)
-                    if hudWindow === window {
-                        hudWindow = nil
-                    }
-                })
-            }
-            dismissWorkItem = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + hold, execute: work)
+            )
         }
     }
 
@@ -253,8 +94,7 @@ enum SaveHUD {
         dismissWorkItem?.cancel()
         dismissWorkItem = nil
         removeClickMonitor()
-        hudWindow?.orderOut(nil)
-        hudWindow = nil
+        chrome?.hide()
     }
 
     /// Pill stays click-through (`ignoresMouseEvents`); Cmd+Click is detected globally.
@@ -265,10 +105,10 @@ enum SaveHUD {
         clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { event in
             let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
             guard mods.contains(.command) else { return }
-            guard let window = hudWindow, window.frame.contains(NSEvent.mouseLocation) else { return }
+            guard let window = chrome?.window, window.isVisible,
+                  window.frame.contains(NSEvent.mouseLocation) else { return }
 
             DispatchQueue.main.async {
-                guard hudWindow != nil else { return }
                 dismiss()
                 if let clipID {
                     ClipPanelController.shared.openPanel(selecting: clipID)
@@ -299,6 +139,203 @@ enum SaveHUD {
         text
             .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+// MARK: - Reusable HUD chrome
+
+private final class HUDChrome {
+    let window: NSPanel
+    private let titleLabel: NSTextField
+    private let separator: NSTextField
+    private let previewLabel: NSTextField
+    private let stack: NSStackView
+    private let contentWidthConstraint: NSLayoutConstraint
+    private let previewWidthConstraint: NSLayoutConstraint
+    private let separatorWidthConstraint: NSLayoutConstraint
+
+    private let height: CGFloat = 36
+    private let horizontalPadding: CGFloat = 14
+    private let stackSpacing: CGFloat = 8
+    private let maxPreviewWidth: CGFloat = 280
+
+    init() {
+        titleLabel = HUDChrome.makeLabel("", weight: .semibold, size: 12, color: .labelColor)
+        titleLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        titleLabel.setContentHuggingPriority(.required, for: .horizontal)
+
+        separator = NSTextField(labelWithString: "·")
+        separator.font = .systemFont(ofSize: 12, weight: .semibold)
+        separator.textColor = .tertiaryLabelColor
+        separator.setContentHuggingPriority(.required, for: .horizontal)
+        separator.setContentCompressionResistancePriority(.required, for: .horizontal)
+        separator.isHidden = true
+        separator.alphaValue = 0
+
+        previewLabel = HUDChrome.makeLabel("", weight: .regular, size: 12, color: .secondaryLabelColor)
+        previewLabel.lineBreakMode = .byTruncatingTail
+        previewLabel.cell?.truncatesLastVisibleLine = true
+        previewLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        previewLabel.isHidden = true
+        previewLabel.alphaValue = 0
+
+        previewWidthConstraint = previewLabel.widthAnchor.constraint(equalToConstant: 0)
+        previewWidthConstraint.isActive = true
+        separatorWidthConstraint = separator.widthAnchor.constraint(equalToConstant: 0)
+        separatorWidthConstraint.isActive = true
+
+        stack = NSStackView(views: [titleLabel, separator, previewLabel])
+        stack.orientation = .horizontal
+        stack.alignment = .centerY
+        stack.spacing = 0
+        stack.translatesAutoresizingMaskIntoConstraints = false
+
+        let content = NSView()
+        content.translatesAutoresizingMaskIntoConstraints = false
+        contentWidthConstraint = content.widthAnchor.constraint(equalToConstant: 100)
+        contentWidthConstraint.priority = .required
+        contentWidthConstraint.isActive = true
+
+        content.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: horizontalPadding),
+            stack.centerYAnchor.constraint(equalTo: content.centerYAnchor),
+            content.heightAnchor.constraint(equalToConstant: height),
+        ])
+
+        let pill = HUDChrome.makePillView(cornerRadius: height / 2)
+        pill.translatesAutoresizingMaskIntoConstraints = false
+        HUDChrome.installContent(content, in: pill)
+
+        let root = NSView(frame: NSRect(x: 0, y: 0, width: 100, height: height))
+        root.addSubview(pill)
+        pill.frame = root.bounds
+        pill.autoresizingMask = [.width, .height]
+
+        window = NSPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 100, height: height),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.level = .statusBar
+        window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        window.hasShadow = true
+        window.isFloatingPanel = true
+        window.ignoresMouseEvents = true
+        window.contentView = root
+    }
+
+    func show(
+        title: String,
+        preview: String?,
+        playSound: Bool,
+        expands: Bool,
+        onScheduleDismiss: (DispatchWorkItem) -> Void,
+        onInstallClickMonitor: () -> Void
+    ) {
+        titleLabel.stringValue = title
+
+        let shouldExpand = expands && !(preview ?? "").isEmpty
+        let titleWidth = HUDChrome.measuredWidth(titleLabel)
+
+        var previewWidth: CGFloat = 0
+        var separatorWidth: CGFloat = 0
+
+        if shouldExpand, let preview {
+            previewLabel.stringValue = preview
+            previewWidth = min(max(HUDChrome.measuredWidth(previewLabel), 1), maxPreviewWidth)
+            separatorWidth = max(HUDChrome.measuredWidth(separator), 6)
+            separator.isHidden = true
+            previewLabel.isHidden = true
+            separator.alphaValue = 0
+            previewLabel.alphaValue = 0
+            previewWidthConstraint.constant = 0
+            separatorWidthConstraint.constant = 0
+            stack.spacing = 0
+        } else {
+            previewLabel.stringValue = ""
+            separator.isHidden = true
+            previewLabel.isHidden = true
+            separator.alphaValue = 0
+            previewLabel.alphaValue = 0
+            previewWidthConstraint.constant = 0
+            separatorWidthConstraint.constant = 0
+            stack.spacing = 0
+        }
+
+        let compactWidth = horizontalPadding * 2 + titleWidth
+        let expandedWidth = shouldExpand
+            ? compactWidth + stackSpacing + separatorWidth + stackSpacing + previewWidth
+            : compactWidth
+
+        contentWidthConstraint.constant = compactWidth
+
+        let screen = NSScreen.main ?? NSScreen.screens.first!
+        let screenFrame = screen.visibleFrame
+        let y = screenFrame.minY + 52
+
+        func framed(_ width: CGFloat) -> NSRect {
+            NSRect(x: screenFrame.midX - width / 2, y: y, width: width, height: height)
+        }
+
+        window.setFrame(framed(compactWidth), display: true)
+        window.alphaValue = 0
+        window.orderFrontRegardless()
+
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.28
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            window.animator().alphaValue = 1
+        }
+
+        if playSound {
+            NSSound(named: "Tink")?.play()
+        }
+
+        onInstallClickMonitor()
+
+        if shouldExpand {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { [weak self] in
+                guard let self, self.window.isVisible else { return }
+
+                self.separator.isHidden = false
+                self.previewLabel.isHidden = false
+
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = 0.48
+                    context.allowsImplicitAnimation = true
+                    context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                    self.stack.animator().spacing = self.stackSpacing
+                    self.separatorWidthConstraint.animator().constant = separatorWidth
+                    self.previewWidthConstraint.animator().constant = previewWidth
+                    self.contentWidthConstraint.animator().constant = expandedWidth
+                    self.separator.animator().alphaValue = 1
+                    self.previewLabel.animator().alphaValue = 1
+                    self.window.animator().setFrame(framed(expandedWidth), display: true)
+                }
+            }
+        }
+
+        let hold: TimeInterval = shouldExpand ? 2.4 : 1.5
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.window.isVisible else { return }
+            NSAnimationContext.runAnimationGroup({ context in
+                context.duration = 0.28
+                context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+                self.window.animator().alphaValue = 0
+            }, completionHandler: {
+                self.window.orderOut(nil)
+            })
+        }
+        onScheduleDismiss(work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + hold, execute: work)
+    }
+
+    func hide() {
+        window.orderOut(nil)
     }
 
     private static func measuredWidth(_ label: NSTextField) -> CGFloat {
