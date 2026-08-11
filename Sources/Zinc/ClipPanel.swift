@@ -209,6 +209,10 @@ final class ClipPanelViewModel: ObservableObject {
         case .moveFocus(let delta, let extending):
             moveFocus(by: delta, in: clips, extending: extending)
             return true
+        case .jumpToEdge(let first, let extending):
+            let index = first ? 0 : max(clips.count - 1, 0)
+            moveFocus(to: index, in: clips, extending: extending)
+            return true
         case .copy(let plainText):
             let format: ClipCopyFormat = plainText ? .plainText : .markdown
             copySelectedAndClose(from: store, clips: clips, format: format)
@@ -242,7 +246,13 @@ final class ClipPanelViewModel: ObservableObject {
 
     func moveFocus(by delta: Int, in clips: [Clip], extending: Bool = false) {
         guard !clips.isEmpty else { return }
-        focusedIndex = (focusedIndex + delta + clips.count) % clips.count
+        moveFocus(to: focusedIndex + delta, in: clips, extending: extending)
+    }
+
+    func moveFocus(to index: Int, in clips: [Clip], extending: Bool = false) {
+        guard !clips.isEmpty else { return }
+        // Clamp — never wrap. Wrapping breaks Shift-range selection at the edges.
+        focusedIndex = min(max(index, 0), clips.count - 1)
 
         if extending {
             selectRange(from: selectionAnchorIndex, to: focusedIndex, in: clips)

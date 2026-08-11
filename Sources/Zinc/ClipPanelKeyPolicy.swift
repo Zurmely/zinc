@@ -7,6 +7,8 @@ enum ClipPanelKeyAction: Equatable {
     case escape
     case toggleDetail
     case moveFocus(delta: Int, extending: Bool)
+    /// Cmd+Up / Cmd+Down jump to first / last row.
+    case jumpToEdge(first: Bool, extending: Bool)
     /// `plainText` is true for Shift+Return / ⌘⇧C.
     case copy(plainText: Bool)
     case delete
@@ -39,8 +41,14 @@ enum ClipPanelKeyPolicy {
         case kVK_Tab where !shift:
             return .toggleDetail
         case kVK_DownArrow:
+            if command {
+                return .jumpToEdge(first: false, extending: shift)
+            }
             return .moveFocus(delta: 1, extending: shift)
         case kVK_UpArrow:
+            if command {
+                return .jumpToEdge(first: true, extending: shift)
+            }
             return .moveFocus(delta: -1, extending: shift)
         case kVK_Return, kVK_ANSI_KeypadEnter:
             // Shift+Return copies plain text; Return copies Markdown (and image data).

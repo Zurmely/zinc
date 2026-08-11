@@ -28,6 +28,14 @@ final class ClipPanelKeyPolicyTests: XCTestCase {
             action(keyCode: UInt16(kVK_UpArrow), shift: true),
             .moveFocus(delta: -1, extending: true)
         )
+        XCTAssertEqual(
+            action(keyCode: UInt16(kVK_DownArrow), command: true),
+            .jumpToEdge(first: false, extending: false)
+        )
+        XCTAssertEqual(
+            action(keyCode: UInt16(kVK_UpArrow), command: true, shift: true),
+            .jumpToEdge(first: true, extending: true)
+        )
     }
 
     func testReturnAndKeypadEnterCopy() {
