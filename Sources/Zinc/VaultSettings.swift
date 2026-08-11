@@ -50,7 +50,7 @@ enum VaultSettings {
         case .success:
             updateHealth(nil)
             return true
-        case .failure(let error):
+        case let .failure(error):
             updateHealth(error)
             if reportFailure {
                 ErrorReporter.report(error)
@@ -69,7 +69,7 @@ enum VaultSettings {
             UserDefaults.standard.set(url.path, forKey: vaultPathKey)
             updateHealth(nil)
             return true
-        case .failure(let error):
+        case let .failure(error):
             // Do not mark the currently configured vault unhealthy when a candidate fails.
             if reportFailure {
                 ErrorReporter.report(error)

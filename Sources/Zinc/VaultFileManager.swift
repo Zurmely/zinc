@@ -47,7 +47,6 @@ enum VaultFileManager {
         }
     }
 
-
     static func trashInBackground(markdownPaths: [String]) {
         guard !markdownPaths.isEmpty else { return }
         queue.async {

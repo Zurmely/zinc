@@ -47,13 +47,12 @@ enum ClipRecord {
         }
 
         let modifiedAt = record["modifiedAt"] as? Date ?? savedAt
-        let isPinned: Bool
-        if let flag = record["isPinned"] as? Bool {
-            isPinned = flag
+        let isPinned: Bool = if let flag = record["isPinned"] as? Bool {
+            flag
         } else if let number = record["isPinned"] as? NSNumber {
-            isPinned = number.boolValue
+            number.boolValue
         } else {
-            isPinned = false
+            false
         }
         return Clip(
             id: id,

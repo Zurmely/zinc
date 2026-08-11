@@ -54,7 +54,7 @@ final class ClipIndexFileTests: XCTestCase {
         )
         let result = stamped.load()
 
-        guard case .corrupt(let preservedURL) = result else {
+        guard case let .corrupt(preservedURL) = result else {
             return XCTFail("expected corrupt result, got \(result)")
         }
 

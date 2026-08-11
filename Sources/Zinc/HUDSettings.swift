@@ -8,16 +8,18 @@ enum HUDCorner: String, CaseIterable, Identifiable {
     case topLeft
     case topRight
 
-    var id: String { rawValue }
+    var id: String {
+        rawValue
+    }
 
     var displayName: String {
         switch self {
-        case .bottomCenter: return "Bottom Center"
-        case .bottomLeft: return "Bottom Left"
-        case .bottomRight: return "Bottom Right"
-        case .topCenter: return "Top Center"
-        case .topLeft: return "Top Left"
-        case .topRight: return "Top Right"
+        case .bottomCenter: "Bottom Center"
+        case .bottomLeft: "Bottom Left"
+        case .bottomRight: "Bottom Right"
+        case .topCenter: "Top Center"
+        case .topLeft: "Top Left"
+        case .topRight: "Top Right"
         }
     }
 }

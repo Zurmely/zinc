@@ -1,8 +1,8 @@
 import AppKit
 import Foundation
 import XCTest
-@testable import ZincLib
 import ZincCore
+@testable import ZincLib
 
 final class ClipCopyTests: XCTestCase {
     private var tempVault: URL!
@@ -111,9 +111,9 @@ final class ClipCopyTests: XCTestCase {
         try FileManager.default.createDirectory(at: assetsDir, withIntermediateDirectories: true)
 
         // 1x1 PNG
-        let pngData = Data(base64Encoded:
+        let pngData = try XCTUnwrap(Data(base64Encoded:
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
-        )!
+        ))
         let imageURL = assetsDir.appendingPathComponent("image-1.png")
         try pngData.write(to: imageURL)
 

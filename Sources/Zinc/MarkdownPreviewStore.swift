@@ -42,7 +42,8 @@ final class MarkdownPreviewStore: ObservableObject {
             if let path = markdownPath {
                 let fileURL = VaultSettings.resolveMarkdownURL(path)
                 if FileManager.default.fileExists(atPath: fileURL.path),
-                   let contents = try? String(contentsOf: fileURL, encoding: .utf8) {
+                   let contents = try? String(contentsOf: fileURL, encoding: .utf8)
+                {
                     document = MarkdownDocument.parse(fileContents: contents)
                 } else {
                     document = MarkdownDocument.fallback(from: fallbackText)
@@ -53,8 +54,8 @@ final class MarkdownPreviewStore: ObservableObject {
 
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                guard self.loadGeneration[clipID] == generation else { return }
-                self.insertDocument(document, for: clipID)
+                guard loadGeneration[clipID] == generation else { return }
+                insertDocument(document, for: clipID)
             }
         }
     }

@@ -1,7 +1,7 @@
 import CloudKit
 import Foundation
 #if os(macOS)
-import Security
+    import Security
 #endif
 
 @available(macOS 14.0, iOS 17.0, *)
@@ -17,15 +17,15 @@ public final class ClipCloudSync: NSObject, ObservableObject {
         public var label: String {
             switch self {
             case .disabled:
-                return "Off"
+                "Off"
             case let .unavailable(message):
-                return message
+                message
             case .idle:
-                return "Up to date"
+                "Up to date"
             case .syncing:
-                return "Syncing…"
+                "Syncing…"
             case let .error(message):
-                return message
+                message
             }
         }
     }
@@ -49,7 +49,7 @@ public final class ClipCloudSync: NSObject, ObservableObject {
     private var sendTask: Task<Void, Never>?
     private var retryTask: Task<Void, Never>?
 
-    private override init() {
+    override private init() {
         // Do not create CKContainer here — missing iCloud entitlements traps (SIGTRAP)
         // and kills launch on local builds signed without a provisioning profile.
         super.init()
@@ -201,26 +201,26 @@ public final class ClipCloudSync: NSObject, ObservableObject {
     /// Creating `CKContainer` without them traps the process (SIGTRAP) on macOS.
     private static var hasCloudKitEntitlement: Bool {
         #if os(macOS)
-        var code: SecCode?
-        guard SecCodeCopySelf([], &code) == errSecSuccess, let code else { return false }
+            var code: SecCode?
+            guard SecCodeCopySelf([], &code) == errSecSuccess, let code else { return false }
 
-        var staticCode: SecStaticCode?
-        guard SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode else {
-            return false
-        }
+            var staticCode: SecStaticCode?
+            guard SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode else {
+                return false
+            }
 
-        var info: CFDictionary?
-        let flags = SecCSFlags(rawValue: kSecCSSigningInformation)
-        guard SecCodeCopySigningInformation(staticCode, flags, &info) == errSecSuccess,
-              let info = info as NSDictionary?,
-              let entitlements = info[kSecCodeInfoEntitlementsDict] as? [String: Any]
-        else {
-            return false
-        }
+            var info: CFDictionary?
+            let flags = SecCSFlags(rawValue: kSecCSSigningInformation)
+            guard SecCodeCopySigningInformation(staticCode, flags, &info) == errSecSuccess,
+                  let info = info as NSDictionary?,
+                  let entitlements = info[kSecCodeInfoEntitlementsDict] as? [String: Any]
+            else {
+                return false
+            }
 
-        return entitlements["com.apple.developer.icloud-services"] != nil
+            return entitlements["com.apple.developer.icloud-services"] != nil
         #else
-        return true
+            return true
         #endif
     }
 
@@ -282,7 +282,7 @@ public final class ClipCloudSync: NSObject, ObservableObject {
             }
         }
 
-        if pendingSaves.isEmpty && pendingDeletes.isEmpty {
+        if pendingSaves.isEmpty, pendingDeletes.isEmpty {
             syncEngine?.state.hasPendingUntrackedChanges = false
             lastSyncedAt = Date()
             status = .idle
@@ -310,7 +310,7 @@ extension ClipCloudSync: CKSyncEngineDelegate {
             )
 
         case .didFetchChanges, .didSendChanges:
-            if pendingSaves.isEmpty && pendingDeletes.isEmpty {
+            if pendingSaves.isEmpty, pendingDeletes.isEmpty {
                 lastSyncedAt = Date()
                 status = .idle
             }

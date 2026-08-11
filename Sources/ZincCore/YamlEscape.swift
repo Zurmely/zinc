@@ -24,12 +24,24 @@ public enum YamlEscape {
     }
 
     private static func needsQuoting(_ value: String) -> Bool {
-        if value.isEmpty { return true }
-        if let first = value.first, indicatorPrefixes.contains(first) { return true }
-        if value.first?.isWhitespace == true || value.last?.isWhitespace == true { return true }
-        if value.contains(where: { $0.isNewline || $0 < "\u{20}" }) { return true }
-        if value.contains(":") || value.contains("#") || value.contains("\"") || value.contains("\\") { return true }
-        if looksLikeBoolean(value) || looksLikeNumber(value) { return true }
+        if value.isEmpty {
+            return true
+        }
+        if let first = value.first, indicatorPrefixes.contains(first) {
+            return true
+        }
+        if value.first?.isWhitespace == true || value.last?.isWhitespace == true {
+            return true
+        }
+        if value.contains(where: { $0.isNewline || $0 < "\u{20}" }) {
+            return true
+        }
+        if value.contains(":") || value.contains("#") || value.contains("\"") || value.contains("\\") {
+            return true
+        }
+        if looksLikeBoolean(value) || looksLikeNumber(value) {
+            return true
+        }
         return false
     }
 
@@ -96,9 +108,10 @@ public enum YamlEscape {
                 let hexStart = value.index(after: next)
                 if value.distance(from: hexStart, to: value.endIndex) >= 4 {
                     let hexEnd = value.index(hexStart, offsetBy: 4)
-                    let hex = String(value[hexStart..<hexEnd])
+                    let hex = String(value[hexStart ..< hexEnd])
                     if let code = UInt32(hex, radix: 16),
-                       let scalar = Unicode.Scalar(code) {
+                       let scalar = Unicode.Scalar(code)
+                    {
                         result.append(Character(scalar))
                         index = hexEnd
                     } else {
@@ -123,9 +136,9 @@ public enum YamlEscape {
     private static func looksLikeBoolean(_ value: String) -> Bool {
         switch value.lowercased() {
         case "true", "false", "yes", "no", "on", "off":
-            return true
+            true
         default:
-            return false
+            false
         }
     }
 
@@ -137,12 +150,14 @@ public enum YamlEscape {
         if value.hasPrefix("0x") || value.hasPrefix("-0x") || value.hasPrefix("+0x") {
             let hexStart = value.hasPrefix("-") || value.hasPrefix("+") ? 3 : 2
             let hex = String(value.dropFirst(hexStart))
-            if !hex.isEmpty && hex.allSatisfy(\.isHexDigit) { return true }
+            if !hex.isEmpty, hex.allSatisfy(\.isHexDigit) {
+                return true
+            }
         }
 
         let scanner = Scanner(string: value)
         scanner.locale = Locale(identifier: "en_US_POSIX")
-        if scanner.scanDouble() != nil && scanner.isAtEnd {
+        if scanner.scanDouble() != nil, scanner.isAtEnd {
             return true
         }
         return false

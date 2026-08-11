@@ -72,13 +72,13 @@ enum ContextResolver {
         case .notRunning:
             log("browser context skipped — \(bundleID) not running (procNotFound)")
             return nil
-        case .failed(let status):
+        case let .failed(status):
             log("browser context skipped — Automation check failed for \(bundleID) (status \(status))")
             return nil
         }
 
         switch await runAppleScript(script) {
-        case .success(let url, let title):
+        case let .success(url, title):
             return (url: url, title: title)
         case .noWindows:
             log("browser context — no windows open in \(bundleID)")
@@ -87,7 +87,7 @@ enum ContextResolver {
             rememberDenied(bundleID: bundleID)
             log("browser context failed — Automation not permitted for \(bundleID) (errAEEventNotPermitted)")
             return nil
-        case .failed(let code, let message):
+        case let .failed(code, message):
             log("browser context AppleScript failed for \(bundleID) (code \(code)): \(message)")
             return nil
         }

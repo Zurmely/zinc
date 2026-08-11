@@ -4,7 +4,7 @@ import XCTest
 final class BrowserSupportTests: XCTestCase {
     func testSupportedBrowsersIncludeRequestedChromiumBrowsers() {
         let bundleIDs = Set(BrowserSupport.supportedBrowsers.map(\.bundleID))
-        let expected: Set<String> = [
+        let expected: Set = [
             "com.brave.Browser",
             "com.vivaldi.Vivaldi",
             "com.operasoftware.Opera",

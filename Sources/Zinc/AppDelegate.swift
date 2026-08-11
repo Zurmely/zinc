@@ -131,7 +131,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: "Clear All Clips", action: #selector(clearClips), keyEquivalent: "")
 
         if !shiftMonitor.isBlockedByAccessibility {
-            menu.addItem(withTitle: "Open Accessibility Settings", action: #selector(openAccessibility), keyEquivalent: "")
+            menu.addItem(
+                withTitle: "Open Accessibility Settings",
+                action: #selector(openAccessibility),
+                keyEquivalent: ""
+            )
             menu.addItem(.separator())
         }
 
@@ -297,7 +301,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         switch VaultSettings.verifyWritable(at: newURL) {
         case .success:
             break
-        case .failure(let error):
+        case let .failure(error):
             ErrorReporter.report(error)
             return
         }
@@ -321,7 +325,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             break
         }
     }
-
 
     @objc private func exportArchive() {
         _ = VaultSettings.ensureVaultExists(reportFailure: true)
@@ -487,15 +490,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private static func menuBarImage(blocked: Bool) -> NSImage {
         if blocked,
            let warning = NSImage(
-            systemSymbolName: "exclamationmark.triangle",
-            accessibilityDescription: "Zinc — Accessibility needed"
-           ) {
+               systemSymbolName: "exclamationmark.triangle",
+               accessibilityDescription: "Zinc — Accessibility needed"
+           )
+        {
             warning.isTemplate = true
             return warning
         }
 
         if let url = Bundle.main.url(forResource: "MenubarIcon", withExtension: "svg"),
-           let image = NSImage(contentsOf: url) {
+           let image = NSImage(contentsOf: url)
+        {
             image.size = NSSize(width: 16, height: 16)
             image.isTemplate = true
             image.accessibilityDescription = "Zinc"

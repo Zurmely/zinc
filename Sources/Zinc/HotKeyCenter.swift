@@ -1,5 +1,5 @@
-import Carbon
 import AppKit
+import Carbon
 
 enum HotKeyRegistrationResult: Equatable {
     case success
@@ -9,9 +9,9 @@ enum HotKeyRegistrationResult: Equatable {
     var failureMessage: String? {
         switch self {
         case .success:
-            return nil
-        case .handlerInstallFailed(let status), .hotKeyRegisterFailed(let status):
-            return "Could not register the panel shortcut (error \(status)). Another app may already be using \(ShortcutSettings.shared.panelHotKey.displayString). Change it in Zinc Settings → Shortcuts."
+            nil
+        case let .handlerInstallFailed(status), let .hotKeyRegisterFailed(status):
+            "Could not register the panel shortcut (error \(status)). Another app may already be using \(ShortcutSettings.shared.panelHotKey.displayString). Change it in Zinc Settings → Shortcuts."
         }
     }
 }
@@ -19,7 +19,7 @@ enum HotKeyRegistrationResult: Equatable {
 final class HotKeyCenter {
     private var hotKeyRef: EventHotKeyRef?
     private var eventHandlerRef: EventHandlerRef?
-    private let hotKeyID = EventHotKeyID(signature: OSType(0x5A494E43), id: 1)
+    private let hotKeyID = EventHotKeyID(signature: OSType(0x5A49_4E43), id: 1)
 
     var onHotKey: (() -> Void)?
 
@@ -43,7 +43,9 @@ final class HotKeyCenter {
                 nil,
                 &hotKeyID
             )
-            guard status == noErr, hotKeyID.signature == center.hotKeyID.signature, hotKeyID.id == center.hotKeyID.id else {
+            guard status == noErr, hotKeyID.signature == center.hotKeyID.signature,
+                  hotKeyID.id == center.hotKeyID.id
+            else {
                 return noErr
             }
 

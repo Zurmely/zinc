@@ -9,10 +9,18 @@ public enum ClipSearch {
     /// Case- and diacritic-insensitive match via `localizedStandardContains`.
     public static func matches(_ clip: Clip, query: String) -> Bool {
         guard !query.isEmpty else { return true }
-        if clip.text.localizedStandardContains(query) { return true }
-        if clip.appName.localizedStandardContains(query) { return true }
-        if let pageTitle = clip.pageTitle, pageTitle.localizedStandardContains(query) { return true }
-        if let pageURL = clip.pageURL, pageURL.localizedStandardContains(query) { return true }
+        if clip.text.localizedStandardContains(query) {
+            return true
+        }
+        if clip.appName.localizedStandardContains(query) {
+            return true
+        }
+        if let pageTitle = clip.pageTitle, pageTitle.localizedStandardContains(query) {
+            return true
+        }
+        if let pageURL = clip.pageURL, pageURL.localizedStandardContains(query) {
+            return true
+        }
         return false
     }
 

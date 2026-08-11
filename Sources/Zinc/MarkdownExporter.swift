@@ -83,9 +83,9 @@ final class MarkdownExporter {
                 assetsDirectory: assetsDirectory,
                 assetsFolderName: assetsFolderName
             ) {
-            case .success(let body):
+            case let .success(body):
                 markdownBody = body
-            case .failure(let error):
+            case let .failure(error):
                 return .failure(error)
             }
         }
@@ -115,12 +115,16 @@ final class MarkdownExporter {
 
         for line in body.components(separatedBy: .newlines) {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.isEmpty { continue }
+            if trimmed.isEmpty {
+                continue
+            }
 
             if trimmed.hasPrefix("#") {
                 let text = trimmed.drop(while: { $0 == "#" || $0 == " " })
                 let heading = String(text).trimmingCharacters(in: .whitespacesAndNewlines)
-                if !heading.isEmpty { return heading }
+                if !heading.isEmpty {
+                    return heading
+                }
                 continue
             }
 
@@ -162,7 +166,8 @@ final class MarkdownExporter {
         guard let storedPath = clip.markdownPath else { return }
         let fileURL = VaultSettings.resolveMarkdownURL(storedPath)
         guard FileManager.default.fileExists(atPath: fileURL.path),
-              let contents = try? String(contentsOf: fileURL, encoding: .utf8) else {
+              let contents = try? String(contentsOf: fileURL, encoding: .utf8)
+        else {
             return
         }
 
@@ -197,7 +202,7 @@ final class MarkdownExporter {
             return "---\n\(key): \(value)\n---\n\n" + contents
         }
 
-        var result: [String] = ["---"]
+        var result = ["---"]
         var index = 1
         var replaced = false
         while index < lines.count {
@@ -236,7 +241,7 @@ final class MarkdownExporter {
         return result.joined(separator: "\n")
     }
 
-    internal func processImages(
+    func processImages(
         markdown: String,
         pasteboardImages: [PasteboardImage],
         imageReferences: [HTMLToMarkdown.ImageReference],
@@ -290,14 +295,19 @@ final class MarkdownExporter {
             }
 
             if source.hasPrefix("data:") {
-                switch writeDataURI(source, index: imageIndex, assetsDirectory: assetsDirectory, assetsFolderName: assetsFolderName) {
-                case .success(let localPath):
+                switch writeDataURI(
+                    source,
+                    index: imageIndex,
+                    assetsDirectory: assetsDirectory,
+                    assetsFolderName: assetsFolderName
+                ) {
+                case let .success(localPath):
                     if let localPath {
                         sourceToLocalPath[source] = localPath
                         result = result.replacingOccurrences(of: reference.markdownSource, with: localPath)
                         imageIndex += 1
                     }
-                case .failure(let error):
+                case let .failure(error):
                     return .failure(error)
                 }
             } else if source.hasPrefix("http://") || source.hasPrefix("https://") {
@@ -310,7 +320,9 @@ final class MarkdownExporter {
             var seenSources: Set<String> = []
             for reference in remoteReferences {
                 let source = reference.originalSource
-                if sourceToLocalPath[source] != nil { continue }
+                if sourceToLocalPath[source] != nil {
+                    continue
+                }
                 if seenSources.insert(source).inserted {
                     uniqueRemote.append((reference, imageIndex))
                     imageIndex += 1
@@ -346,27 +358,25 @@ final class MarkdownExporter {
         assetsFolderName: String
     ) -> Result<String?, ZincError> {
         guard let commaIndex = source.firstIndex(of: ",") else { return .success(nil) }
-        let metadata = String(source[source.index(after: source.startIndex)..<commaIndex])
+        let metadata = String(source[source.index(after: source.startIndex) ..< commaIndex])
         let payload = String(source[source.index(after: commaIndex)...])
 
-        let ext: String
-        if metadata.contains("image/png") {
-            ext = "png"
+        let ext = if metadata.contains("image/png") {
+            "png"
         } else if metadata.contains("image/jpeg") || metadata.contains("image/jpg") {
-            ext = "jpg"
+            "jpg"
         } else if metadata.contains("image/gif") {
-            ext = "gif"
+            "gif"
         } else if metadata.contains("image/webp") {
-            ext = "webp"
+            "webp"
         } else {
-            ext = "png"
+            "png"
         }
 
-        let data: Data?
-        if metadata.contains(";base64") {
-            data = Data(base64Encoded: payload)
+        let data: Data? = if metadata.contains(";base64") {
+            Data(base64Encoded: payload)
         } else {
-            data = payload.removingPercentEncoding?.data(using: .utf8)
+            payload.removingPercentEncoding?.data(using: .utf8)
         }
 
         guard let data, !data.isEmpty else { return .success(nil) }
@@ -454,10 +464,18 @@ final class MarkdownExporter {
 
     private func extensionForContentType(_ contentType: String?) -> String? {
         guard let contentType else { return nil }
-        if contentType.contains("png") { return "png" }
-        if contentType.contains("jpeg") || contentType.contains("jpg") { return "jpg" }
-        if contentType.contains("gif") { return "gif" }
-        if contentType.contains("webp") { return "webp" }
+        if contentType.contains("png") {
+            return "png"
+        }
+        if contentType.contains("jpeg") || contentType.contains("jpg") {
+            return "jpg"
+        }
+        if contentType.contains("gif") {
+            return "gif"
+        }
+        if contentType.contains("webp") {
+            return "webp"
+        }
         return nil
     }
 

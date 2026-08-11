@@ -42,7 +42,10 @@ final class VaultPathSafetyTests: XCTestCase {
 
     func testSymlinkedVaultResolvesBothDirections() throws {
         let fm = FileManager.default
-        let base = fm.temporaryDirectory.appendingPathComponent("zinc-path-safety-\(UUID().uuidString)", isDirectory: true)
+        let base = fm.temporaryDirectory.appendingPathComponent(
+            "zinc-path-safety-\(UUID().uuidString)",
+            isDirectory: true
+        )
         defer { try? fm.removeItem(at: base) }
 
         let realVault = base.appendingPathComponent("RealVault", isDirectory: true)
@@ -56,7 +59,8 @@ final class VaultPathSafetyTests: XCTestCase {
         let fileViaReal = realVault.appendingPathComponent("notes.md")
         let fileViaLink = linkVault.appendingPathComponent("notes.md")
         let outsideFile = outside.appendingPathComponent("notes.md")
-        let escapeViaLink = linkVault.appendingPathComponent("..").appendingPathComponent("Outside").appendingPathComponent("x.md")
+        let escapeViaLink = linkVault.appendingPathComponent("..").appendingPathComponent("Outside")
+            .appendingPathComponent("x.md")
 
         // File reached through symlink when vault is the real path.
         XCTAssertTrue(VaultPathSafety.contains(fileViaLink, vaultRoot: realVault))
@@ -70,7 +74,10 @@ final class VaultPathSafetyTests: XCTestCase {
 
     func testSymlinkInsideVaultPointingOutsideIsRejected() throws {
         let fm = FileManager.default
-        let base = fm.temporaryDirectory.appendingPathComponent("zinc-path-safety-out-\(UUID().uuidString)", isDirectory: true)
+        let base = fm.temporaryDirectory.appendingPathComponent(
+            "zinc-path-safety-out-\(UUID().uuidString)",
+            isDirectory: true
+        )
         defer { try? fm.removeItem(at: base) }
 
         let vault = base.appendingPathComponent("Vault", isDirectory: true)
@@ -95,13 +102,13 @@ final class VaultPathSafetyTests: XCTestCase {
         XCTAssertFalse(VaultPathSafety.contains(vault, vaultRoot: vault))
     }
 
-    func testRelativePathRoundTrip() {
+    func testRelativePathRoundTrip() throws {
         let vault = URL(fileURLWithPath: "/Users/me/Zinc", isDirectory: true)
         let absolute = URL(fileURLWithPath: "/Users/me/Zinc/2024-08/07/Safari/note.md")
         let relative = VaultPathSafety.relativePath(of: absolute, to: vault)
         XCTAssertEqual(relative, "2024-08/07/Safari/note.md")
 
-        let resolved = VaultPathSafety.resolveMarkdownURL(relative!, vaultRoot: vault)
+        let resolved = try VaultPathSafety.resolveMarkdownURL(XCTUnwrap(relative), vaultRoot: vault)
         XCTAssertEqual(resolved.path, absolute.path)
     }
 

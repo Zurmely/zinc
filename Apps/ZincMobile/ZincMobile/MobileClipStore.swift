@@ -20,7 +20,7 @@ final class MobileClipStore: ObservableObject {
         if case let .unavailable(message) = status {
             return message
         }
-        if !searchText.isEmpty && filteredClips.isEmpty {
+        if !searchText.isEmpty, filteredClips.isEmpty {
             return "No clips match your search."
         }
         if clips.isEmpty {

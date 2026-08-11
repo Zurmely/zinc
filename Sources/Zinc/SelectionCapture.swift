@@ -4,7 +4,7 @@ import Carbon.HIToolbox
 import ZincCore
 
 enum SelectionCapture {
-    static let syntheticUserData: Int64 = 0x5A494E43 // "ZINC"
+    static let syntheticUserData: Int64 = 0x5A49_4E43 // "ZINC"
 
     private static let pasteboardPollNanos: UInt64 = 10_000_000 // 10 ms
     private static let settlePollNanos: UInt64 = 25_000_000 // 25 ms
@@ -38,7 +38,8 @@ enum SelectionCapture {
             kAXFocusedUIElementAttribute as CFString,
             &focusedElementRef
         ) == .success,
-            let focusedElementRef else {
+            let focusedElementRef
+        else {
             return nil
         }
 
@@ -50,7 +51,8 @@ enum SelectionCapture {
             kAXSelectedTextAttribute as CFString,
             &selectedTextRef
         ) == .success,
-            let selectedText = selectedTextRef as? String else {
+            let selectedText = selectedTextRef as? String
+        else {
             return nil
         }
 
@@ -101,7 +103,8 @@ enum SelectionCapture {
         let keyCode = CGKeyCode(kVK_ANSI_C)
 
         guard let keyDown = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: true),
-              let keyUp = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false) else {
+              let keyUp = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false)
+        else {
             return false
         }
 
@@ -135,7 +138,7 @@ enum SelectionCapture {
         var previousSignature: String?
         var previousSelection: RichSelection?
 
-        for _ in 0..<maxSettlePasses {
+        for _ in 0 ..< maxSettlePasses {
             let signature = pasteboardSignature(pasteboard)
             let selection = RichSelection.read(from: pasteboard)
 

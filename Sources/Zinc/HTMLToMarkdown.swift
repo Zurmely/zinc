@@ -35,7 +35,8 @@ enum HTMLToMarkdown {
         let normalized = extractHTMLDocument(html)
         let options: XMLDocument.Options = [.documentTidyHTML]
         guard let document = try? XMLDocument(xmlString: normalized, options: options),
-              let root = document.rootElement() else {
+              let root = document.rootElement()
+        else {
             return (html, [])
         }
 
@@ -72,12 +73,14 @@ enum HTMLToMarkdown {
         }
 
         if let start = startFragment, let end = endFragment,
-           start >= 0, end > start, end <= utf8.count {
-            return String(decoding: utf8[start..<end], as: UTF8.self)
+           start >= 0, end > start, end <= utf8.count
+        {
+            return String(decoding: utf8[start ..< end], as: UTF8.self)
         }
         if let start = startHTML, let end = endHTML,
-           start >= 0, end > start, end <= utf8.count {
-            return String(decoding: utf8[start..<end], as: UTF8.self)
+           start >= 0, end > start, end <= utf8.count
+        {
+            return String(decoding: utf8[start ..< end], as: UTF8.self)
         }
         if let index = raw.firstIndex(of: "<") {
             return String(raw[index...])
@@ -262,13 +265,12 @@ enum HTMLToMarkdown {
             let content = convertChildren(of: item, context: itemContext, imageReferences: &imageReferences)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
 
-            let marker: String
-            if let checked = checkbox {
-                marker = checked ? "- [x]" : "- [ ]"
+            let marker: String = if let checked = checkbox {
+                checked ? "- [x]" : "- [ ]"
             } else if ordered {
-                marker = "\(index)."
+                "\(index)."
             } else {
-                marker = "-"
+                "-"
             }
 
             lines.append(formatListItem(indent: indent, marker: marker, content: content))
@@ -339,7 +341,9 @@ enum HTMLToMarkdown {
     }
 
     private static func firstCheckbox(in element: XMLElement) -> XMLElement? {
-        if isCheckboxInput(element) { return element }
+        if isCheckboxInput(element) {
+            return element
+        }
         for child in element.children ?? [] {
             guard let childElement = child as? XMLElement else { continue }
             if let found = firstCheckbox(in: childElement) {

@@ -4,7 +4,7 @@ import Foundation
 public enum ClipIndexIO {
     /// Soft cap for per-clip text stored in the JSON index (~4 KB of UTF-16 units).
     /// Full content remains in the vault markdown file.
-    public static let maxIndexTextCount = 4_096
+    public static let maxIndexTextCount = 4096
 
     public static func boundedText(_ text: String) -> String {
         guard text.count > maxIndexTextCount else { return text }

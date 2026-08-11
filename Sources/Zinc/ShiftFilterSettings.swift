@@ -8,7 +8,9 @@ enum DoubleTapTriggerKey: String, CaseIterable, Identifiable, Codable {
     case command
     case control
 
-    var id: String { rawValue }
+    var id: String {
+        rawValue
+    }
 
     var displayName: String {
         switch self {
@@ -130,7 +132,8 @@ final class ShiftFilterSettings: ObservableObject {
         }
 
         if let raw = defaults.string(forKey: Keys.triggerKey),
-           let key = DoubleTapTriggerKey(rawValue: raw) {
+           let key = DoubleTapTriggerKey(rawValue: raw)
+        {
             triggerKey = key
         } else {
             triggerKey = .shift
@@ -187,7 +190,8 @@ final class ShiftFilterSettings: ObservableObject {
     func addExcludedBundleID(_ bundleID: String) {
         guard !bundleID.isEmpty, !excludedBundleIDs.contains(bundleID) else { return }
         excludedBundleIDs.append(bundleID)
-        excludedBundleIDs.sort { displayName(for: $0).localizedCaseInsensitiveCompare(displayName(for: $1)) == .orderedAscending }
+        excludedBundleIDs
+            .sort { displayName(for: $0).localizedCaseInsensitiveCompare(displayName(for: $1)) == .orderedAscending }
     }
 
     func removeExcludedBundleIDs(_ bundleIDs: Set<String>) {
@@ -198,7 +202,8 @@ final class ShiftFilterSettings: ObservableObject {
         if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID),
            let bundle = Bundle(url: url),
            let name = bundle.object(forInfoDictionaryKey: "CFBundleName") as? String,
-           !name.isEmpty {
+           !name.isEmpty
+        {
             return name
         }
         if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {

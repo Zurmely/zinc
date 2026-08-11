@@ -49,11 +49,12 @@ public enum VaultReindexer {
 
     public static func clip(fromMarkdownAt url: URL, vaultRoot: URL) -> Clip? {
         guard let contents = try? String(contentsOf: url, encoding: .utf8) else { return nil }
-        let storedPath: String
-        if let relative = VaultPathSafety.relativePath(of: url, to: vaultRoot), !relative.isEmpty {
-            storedPath = relative
+        let storedPath: String = if let relative = VaultPathSafety.relativePath(of: url, to: vaultRoot),
+                                    !relative.isEmpty
+        {
+            relative
         } else {
-            storedPath = url.path
+            url.path
         }
         return clip(fromMarkdown: contents, markdownPath: storedPath)
     }
@@ -69,11 +70,10 @@ public enum VaultReindexer {
         let pageURL = frontMatter["url"]?.nilIfEmpty
         let pageTitle = frontMatter["title"]?.nilIfEmpty
 
-        let savedAt: Date
-        if let saved = frontMatter["saved"], let parsed = parseISO8601(saved) {
-            savedAt = parsed
+        let savedAt: Date = if let saved = frontMatter["saved"], let parsed = parseISO8601(saved) {
+            parsed
         } else {
-            savedAt = Date()
+            Date()
         }
 
         let text = body.trimmingCharacters(in: .whitespacesAndNewlines)
