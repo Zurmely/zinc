@@ -5,7 +5,7 @@ import ZincCore
 final class ClipPanelController: NSWindowController, NSWindowDelegate {
     static let shared = ClipPanelController()
 
-    private static let panelSize = NSSize(width: 900, height: 560)
+    private static let panelSize = PanelGeometry.defaultSize
 
     private var previousApp: NSRunningApplication?
     private var localKeyMonitor: Any?
@@ -15,10 +15,9 @@ final class ClipPanelController: NSWindowController, NSWindowDelegate {
     private var hasRestoredFrame = false
 
     private init() {
-        let defaultRect = NSRect(origin: .zero, size: PanelGeometry.defaultSize)
         let panel = NSPanel(
-            contentRect: NSRect(origin: .zero, size: Self.panelSize),
-            styleMask: [.titled, .fullSizeContentView, .closable],
+            contentRect: NSRect(origin: .zero, size: PanelGeometry.defaultSize),
+            styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
@@ -27,6 +26,7 @@ final class ClipPanelController: NSWindowController, NSWindowDelegate {
         panel.isFloatingPanel = true
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.isMovable = true
         panel.isMovableByWindowBackground = true
         panel.backgroundColor = .clear
         panel.isOpaque = false
@@ -51,7 +51,9 @@ final class ClipPanelController: NSWindowController, NSWindowDelegate {
             self?.closePanel()
         }
 
-        let hosting = NSHostingView(rootView: ClipListView(viewModel: viewModel))
+        // NSHostingView defaults to blocking background-window drags. Subclass so the
+        // whole panel chrome is draggable again; controls still eat their own clicks.
+        let hosting = MovableHostingView(rootView: ClipListView(viewModel: viewModel))
         hosting.frame = NSRect(origin: .zero, size: Self.panelSize)
         hosting.autoresizingMask = [.width, .height]
         panel.contentView = hosting
@@ -566,4 +568,10 @@ final class ClipPanelViewModel: ObservableObject {
         showDeleteUndoAffordance = false
         deleteUndoMessage = nil
     }
+}
+
+/// Lets empty panel chrome drag the window. Stock `NSHostingView` returns false for
+/// `mouseDownCanMoveWindow`, which is why `isMovableByWindowBackground` alone fails.
+private final class MovableHostingView<Content: View>: NSHostingView<Content> {
+    override var mouseDownCanMoveWindow: Bool { true }
 }

@@ -91,9 +91,6 @@ final class ClipPanelKeyHandlingTests: XCTestCase {
     }
 
     func testHotKeyCombinationDisplayStringForSafeKeyCodes() {
-        // `keyDisplayName` uses `kVK_ANSI_0 ... kVK_ANSI_9`, which traps because
-        // those Carbon constants are not ascending. Only key codes that match the
-        // earlier `kVK_ANSI_A ... kVK_ANSI_Z` pattern (0...6) are safe to exercise.
         XCTAssertEqual(
             HotKeyCombination.displayString(
                 keyCode: UInt32(kVK_ANSI_A),
@@ -105,6 +102,17 @@ final class ClipPanelKeyHandlingTests: XCTestCase {
             HotKeyCombination.displayString(keyCode: UInt32(kVK_ANSI_A), carbonModifiers: 0),
             "A"
         )
+        // Digit key codes are NOT an ascending ClosedRange (0=0x1D, 9=0x19).
+        XCTAssertEqual(
+            HotKeyCombination.displayString(keyCode: UInt32(kVK_ANSI_0), carbonModifiers: UInt32(cmdKey)),
+            "⌘0"
+        )
+        XCTAssertEqual(
+            HotKeyCombination.displayString(keyCode: UInt32(kVK_ANSI_V), carbonModifiers: UInt32(optionKey | shiftKey)),
+            "⌥⇧V"
+        )
+        XCTAssertEqual(HotKeyCombination.keyEquivalentCharacter(for: UInt32(kVK_ANSI_V)), "v")
+        XCTAssertEqual(HotKeyCombination.keyEquivalentCharacter(for: UInt32(kVK_ANSI_0)), "0")
     }
 
     func testClampHoldDurationAndDoubleTapWindow() {
