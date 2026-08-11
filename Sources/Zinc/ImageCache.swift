@@ -24,13 +24,25 @@ enum AppIconCache {
 enum ImageThumbnailCache {
     private static let cache = NSCache<NSString, NSImage>()
 
-    static func thumbnail(at url: URL, maxPixelSize: CGFloat) -> NSImage? {
+    /// Returns a cached thumbnail immediately, or `nil` on miss without decoding on the caller thread.
+    static func cachedThumbnail(at url: URL, maxPixelSize: CGFloat) -> NSImage? {
+        cache.object(forKey: cacheKey(for: url, maxPixelSize: maxPixelSize))
+    }
+
+    /// Cache hit is synchronous; misses decode off the main thread.
+    static func thumbnail(at url: URL, maxPixelSize: CGFloat) async -> NSImage? {
         let key = cacheKey(for: url, maxPixelSize: maxPixelSize)
         if let cached = cache.object(forKey: key) {
             return cached
         }
-        guard let image = downsample(url: url, maxPixelSize: maxPixelSize) else { return nil }
-        cache.setObject(image, forKey: key)
+
+        let image = await Task.detached(priority: .userInitiated) {
+            downsample(url: url, maxPixelSize: maxPixelSize)
+        }.value
+
+        if let image {
+            cache.setObject(image, forKey: key)
+        }
         return image
     }
 
@@ -56,7 +68,6 @@ enum ImageThumbnailCache {
             return nil
         }
         let size = NSSize(width: cgImage.width, height: cgImage.height)
-        let image = NSImage(cgImage: cgImage, size: size)
-        return image
+        return NSImage(cgImage: cgImage, size: size)
     }
 }

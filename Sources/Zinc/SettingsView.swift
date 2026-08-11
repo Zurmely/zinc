@@ -189,7 +189,7 @@ struct SettingsView: View {
                 List(selection: $selectedExcludedIDs) {
                     ForEach(settings.excludedBundleIDs, id: \.self) { bundleID in
                         HStack(spacing: 10) {
-                            Image(nsImage: settings.appIcon(for: bundleID))
+                            Image(nsImage: AppIconCache.icon(forBundleID: bundleID))
                                 .resizable()
                                 .frame(width: 24, height: 24)
                             VStack(alignment: .leading, spacing: 2) {

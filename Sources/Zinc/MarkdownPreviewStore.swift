@@ -1,29 +1,29 @@
 import Foundation
 import ZincCore
 
+@MainActor
 final class MarkdownPreviewStore: ObservableObject {
     static let shared = MarkdownPreviewStore()
 
+    static let maxCachedDocuments = 100
+
+    /// Bounded LRU of parsed preview documents. Single source of truth for UI.
     @Published private(set) var documents: [UUID: MarkdownDocument] = [:]
     @Published private(set) var pendingExportIDs: Set<UUID> = []
 
-    private let cache = NSCache<NSString, MarkdownDocumentBox>()
-    private let queue = DispatchQueue(label: "com.zurmely.zinc.preview-load")
+    private let queue = DispatchQueue(label: "com.zurmely.zinc.preview-load", qos: .userInitiated)
     private var loadGeneration: [UUID: Int] = [:]
+    /// Most-recently used at the end.
+    private var lruOrder: [UUID] = []
 
-    private init() {
-        cache.countLimit = 100
-    }
+    private init() {}
 
+    /// Pure lookup: returns a cached document or an uncached fallback.
+    /// Does not mutate published state or schedule loads.
     func document(for clip: Clip) -> MarkdownDocument {
         if let cached = documents[clip.id] {
             return cached
         }
-
-        if let box = cache.object(forKey: clip.id.uuidString as NSString) {
-            return box.document
-        }
-
         return MarkdownDocument.fallback(from: clip.text)
     }
 
@@ -37,7 +37,6 @@ final class MarkdownPreviewStore: ObservableObject {
         let fallbackText = latest.text
 
         queue.async { [weak self] in
-            guard let self else { return }
             let document: MarkdownDocument
 
             if let path = markdownPath {
@@ -52,10 +51,10 @@ final class MarkdownPreviewStore: ObservableObject {
                 document = MarkdownDocument.fallback(from: fallbackText)
             }
 
-            DispatchQueue.main.async {
+            Task { @MainActor [weak self] in
+                guard let self else { return }
                 guard self.loadGeneration[clipID] == generation else { return }
-                self.cache.setObject(MarkdownDocumentBox(document), forKey: clipID.uuidString as NSString)
-                self.documents[clipID] = document
+                self.insertDocument(document, for: clipID)
             }
         }
     }
@@ -75,29 +74,40 @@ final class MarkdownPreviewStore: ObservableObject {
 
     func invalidate(ids: Set<UUID>) {
         for id in ids {
-            cache.removeObject(forKey: id.uuidString as NSString)
             documents.removeValue(forKey: id)
+            lruOrder.removeAll { $0 == id }
             loadGeneration[id] = (loadGeneration[id] ?? 0) + 1
         }
     }
 
     func clear() {
-        cache.removeAllObjects()
         documents.removeAll()
+        lruOrder.removeAll()
         loadGeneration.removeAll()
+    }
+
+    private func insertDocument(_ document: MarkdownDocument, for id: UUID) {
+        documents[id] = document
+        touchLRU(id)
+        evictIfNeeded()
+    }
+
+    private func touchLRU(_ id: UUID) {
+        lruOrder.removeAll { $0 == id }
+        lruOrder.append(id)
+    }
+
+    private func evictIfNeeded() {
+        while lruOrder.count > Self.maxCachedDocuments {
+            let evicted = lruOrder.removeFirst()
+            documents.removeValue(forKey: evicted)
+            loadGeneration.removeValue(forKey: evicted)
+        }
     }
 
     private func nextGeneration(for id: UUID) -> Int {
         let value = (loadGeneration[id] ?? 0) + 1
         loadGeneration[id] = value
         return value
-    }
-}
-
-private final class MarkdownDocumentBox: NSObject {
-    let document: MarkdownDocument
-
-    init(_ document: MarkdownDocument) {
-        self.document = document
     }
 }
