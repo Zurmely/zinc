@@ -10,6 +10,12 @@ enum ClipAddResult: Equatable {
     case deduplicated(existingID: UUID)
 }
 
+/// Describes a recoverable failure loading `clips.json`.
+struct ClipIndexRecoveryOffer: Equatable {
+    let preservedCorruptURL: URL
+    let backupAvailable: Bool
+}
+
 final class ClipStore: ObservableObject {
     static let shared = ClipStore()
 
@@ -19,7 +25,11 @@ final class ClipStore: ObservableObject {
 
     @Published private(set) var clips: [Clip] = []
 
-    private let fileURL: URL
+    /// Set when the on-disk index could not be decoded. Cleared after the user
+    /// recovers (backup / reindex) or dismisses and starts empty.
+    private(set) var pendingRecovery: ClipIndexRecoveryOffer?
+
+    private let indexFile: ClipIndexFile
     private let syncSettings = SyncSettings.shared
     private var isApplyingRemoteChanges = false
 
@@ -27,7 +37,7 @@ final class ClipStore: ObservableObject {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         let zincDir = appSupport.appendingPathComponent("Zinc", isDirectory: true)
         try? FileManager.default.createDirectory(at: zincDir, withIntermediateDirectories: true)
-        fileURL = zincDir.appendingPathComponent("clips.json")
+        indexFile = ClipIndexFile(directoryURL: zincDir)
 
         load()
         normalizeMarkdownPathsToRelativeIfNeeded()
@@ -237,27 +247,61 @@ final class ClipStore: ObservableObject {
         NotificationCenter.default.post(name: .clipsDidChange, object: nil)
     }
 
+    /// Restores the rolling backup of the last good index, if available.
+    @discardableResult
+    func restoreFromBackup() -> Bool {
+        guard let restored = indexFile.loadBackup() else { return false }
+        clips = restored
+        pendingRecovery = nil
+        save()
+        MarkdownPreviewStore.shared.clear()
+        NotificationCenter.default.post(name: .clipsDidChange, object: nil)
+        return true
+    }
+
+    /// Rebuilds the index from Markdown files in the vault (merge by id).
+    @discardableResult
+    func reindexFromVault(vaultURL: URL = VaultSettings.vaultURL) -> Int {
+        let vaultClips = VaultReindexer.reindex(vaultURL: vaultURL)
+        clips = VaultReindexer.merge(existing: clips, fromVault: vaultClips)
+        pendingRecovery = nil
+        normalizeMarkdownPathsToRelativeIfNeeded()
+        save()
+        MarkdownPreviewStore.shared.clear()
+        NotificationCenter.default.post(name: .clipsDidChange, object: nil)
+        return clips.count
+    }
+
+    /// Clears the recovery offer without restoring — user chose to start empty.
+    /// The quarantined corrupt file is left untouched on disk.
+    func dismissRecoveryOffer() {
+        pendingRecovery = nil
+    }
+
     private func load() {
-        guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
-        do {
-            let data = try Data(contentsOf: fileURL)
-            clips = try ClipCodec.decode(data)
-        } catch {
-            ErrorReporter.report(.indexLoadFailed(error), presentHUD: false)
+        switch indexFile.load() {
+        case .missing:
             clips = []
+        case .loaded(let loaded):
+            clips = loaded
+        case .corrupt(let preservedURL):
+            ErrorReporter.log(
+                .indexLoadFailed(
+                    message: "Corrupt clip index preserved at \(preservedURL.path)"
+                )
+            )
+            clips = []
+            pendingRecovery = ClipIndexRecoveryOffer(
+                preservedCorruptURL: preservedURL,
+                backupAvailable: indexFile.hasBackup
+            )
         }
     }
 
     @discardableResult
     private func save() -> Bool {
         do {
-            let data = try ClipCodec.encode(clips)
-            let tempURL = fileURL.appendingPathExtension("tmp")
-            try data.write(to: tempURL, options: .atomic)
-            if FileManager.default.fileExists(atPath: fileURL.path) {
-                try FileManager.default.removeItem(at: fileURL)
-            }
-            try FileManager.default.moveItem(at: tempURL, to: fileURL)
+            try indexFile.save(clips)
             return true
         } catch {
             ErrorReporter.report(.indexSaveFailed(error))
