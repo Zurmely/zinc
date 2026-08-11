@@ -66,7 +66,7 @@ struct ClipListView: View {
                 .font(.system(size: 16))
                 .focused($searchFocused)
                 .onSubmit {
-                    viewModel.copySelectedAndClose(from: store, clips: filteredClips)
+                    viewModel.copySelectedAndClose(clips: filteredClips)
                 }
         }
         .padding(.horizontal, 14)
@@ -159,7 +159,7 @@ struct ClipListView: View {
                         .contentShape(Rectangle())
                         .onTapGesture(count: 2) {
                             viewModel.selectOnly(index: index, in: filteredClips)
-                            viewModel.copySelectedAndClose(from: store, clips: filteredClips)
+                            viewModel.copySelectedAndClose(clips: filteredClips)
                         }
                         .onTapGesture(count: 1) {
                             handleRowTap(clip: clip, index: index)
@@ -379,19 +379,19 @@ private struct ClipRowView: View {
         for block in document.blocks {
             switch block {
             case .heading(_, let text):
-                return attributedInline(text)
+                return MarkdownInline.attributed(text)
             case .paragraph(let text):
-                return attributedInline(text)
+                return MarkdownInline.attributed(text)
             case .bullet(let items):
                 if let first = items.first {
-                    return attributedInline(first)
+                    return MarkdownInline.attributed(first)
                 }
             case .numbered(let items):
                 if let first = items.first {
-                    return attributedInline(first)
+                    return MarkdownInline.attributed(first)
                 }
             case .quote(let text):
-                return attributedInline(text)
+                return MarkdownInline.attributed(text)
             case .code(let text):
                 return AttributedString(String(text.prefix(120)))
             case .image(_, let alt):
@@ -401,16 +401,6 @@ private struct ClipRowView: View {
             }
         }
         return AttributedString(clip.preview)
-    }
-
-    private func attributedInline(_ text: String) -> AttributedString {
-        if let attributed = try? AttributedString(
-            markdown: text,
-            options: AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        ) {
-            return attributed
-        }
-        return AttributedString(text)
     }
 
     private var rowBackground: some View {

@@ -207,13 +207,6 @@ final class ShiftFilterSettings: ObservableObject {
         return bundleID
     }
 
-    func appIcon(for bundleID: String) -> NSImage {
-        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
-            return NSWorkspace.shared.icon(forFile: url.path)
-        }
-        return NSImage(systemSymbolName: "app", accessibilityDescription: nil) ?? NSImage()
-    }
-
     static func clampHoldDuration(_ ms: Int) -> Int {
         min(max(ms, minHoldDurationMs), maxHoldDurationMs)
     }

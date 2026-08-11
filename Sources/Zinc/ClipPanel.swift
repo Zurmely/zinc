@@ -5,6 +5,8 @@ import ZincCore
 final class ClipPanelController: NSWindowController, NSWindowDelegate {
     static let shared = ClipPanelController()
 
+    private static let panelSize = NSSize(width: 900, height: 560)
+
     private var previousApp: NSRunningApplication?
     private var localKeyMonitor: Any?
     private var hostingView: NSHostingView<ClipListView>?
@@ -13,7 +15,7 @@ final class ClipPanelController: NSWindowController, NSWindowDelegate {
 
     private init() {
         let panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 900, height: 560),
+            contentRect: NSRect(origin: .zero, size: Self.panelSize),
             styleMask: [.titled, .fullSizeContentView, .closable],
             backing: .buffered,
             defer: false
@@ -43,7 +45,7 @@ final class ClipPanelController: NSWindowController, NSWindowDelegate {
         }
 
         let hosting = NSHostingView(rootView: ClipListView(viewModel: viewModel))
-        hosting.frame = NSRect(x: 0, y: 0, width: 900, height: 560)
+        hosting.frame = NSRect(origin: .zero, size: Self.panelSize)
         hosting.autoresizingMask = [.width, .height]
         panel.contentView = hosting
         hostingView = hosting
@@ -215,7 +217,7 @@ final class ClipPanelViewModel: ObservableObject {
             return true
         case .copy(let plainText):
             let format: ClipCopyFormat = plainText ? .plainText : .markdown
-            copySelectedAndClose(from: store, clips: clips, format: format)
+            copySelectedAndClose(clips: clips, format: format)
             return true
         case .delete:
             deleteSelected(from: store, clips: clips)
@@ -305,7 +307,6 @@ final class ClipPanelViewModel: ObservableObject {
     }
 
     func copySelectedAndClose(
-        from store: ClipStore,
         clips: [Clip],
         format: ClipCopyFormat = .markdown
     ) {
