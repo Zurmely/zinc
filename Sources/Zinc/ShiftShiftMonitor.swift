@@ -33,10 +33,17 @@ final class ShiftShiftMonitor: ObservableObject {
 
     var onDoubleShift: (() -> Void)?
     var onMonitoringBecameActive: (() -> Void)?
-    private(set) var isMonitoring = false
+
+    /// True when global/local flag monitors are installed and receiving events.
+    @Published private(set) var isMonitoring = false
+    /// True when double-tap capture is enabled but Accessibility permission is missing.
+    @Published private(set) var isBlockedByAccessibility = false
+
     private var wasWaitingForPermission = false
 
     private var settings: ShiftFilterSettings { .shared }
+
+    private init() {}
 
     func start() {
         wasWaitingForPermission = !Permissions.isAccessibilityTrusted
@@ -55,15 +62,23 @@ final class ShiftShiftMonitor: ObservableObject {
         publishState()
     }
 
+    /// Re-check Accessibility (public entry for Settings / menu actions).
+    func refreshAccessibilityState() {
+        refreshAccessibilityState(resetBackoff: true)
+    }
+
     private func installMonitorsIfPossible() {
-        guard globalMonitor == nil else { return }
+        guard globalMonitor == nil else {
+            publishState()
+            return
+        }
         guard settings.doubleShiftEnabled else {
-            isMonitoring = false
+            publishState()
             return
         }
         guard Permissions.isAccessibilityTrusted else {
-            isMonitoring = false
             ZincLogger.info("Accessibility not trusted — modifier monitor deferred")
+            publishState()
             return
         }
 
@@ -78,12 +93,10 @@ final class ShiftShiftMonitor: ObservableObject {
             return event
         }
 
-        if globalMonitor != nil {
-            // Permission granted and monitors live — no repeating timer needed.
-            stopAccessibilityPolling()
-        }
+        // Permission granted and monitors live — no repeating timer needed.
+        stopAccessibilityPolling()
 
-        if globalMonitor != nil && wasWaitingForPermission {
+        if wasWaitingForPermission {
             wasWaitingForPermission = false
             DispatchQueue.main.async { [weak self] in
                 self?.onMonitoringBecameActive?()
@@ -231,12 +244,6 @@ final class ShiftShiftMonitor: ObservableObject {
     private func stopAccessibilityPolling() {
         accessibilityPollTimer?.invalidate()
         accessibilityPollTimer = nil
-    }
-
-
-    /// Re-check Accessibility (public entry for Settings / menu actions).
-    func refreshAccessibilityState() {
-        refreshAccessibilityState(resetBackoff: true)
     }
 
     private func publishState() {
