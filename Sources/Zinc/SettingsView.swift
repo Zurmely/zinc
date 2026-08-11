@@ -7,6 +7,7 @@ struct SettingsView: View {
     @ObservedObject private var settings = ShiftFilterSettings.shared
     @ObservedObject private var shortcutSettings = ShortcutSettings.shared
     @ObservedObject private var exportSettings = ExportSettings.shared
+    @ObservedObject private var hudSettings = HUDSettings.shared
     @State private var selectedExcludedIDs = Set<String>()
     @State private var holdDurationText = ""
     @State private var doubleTapWindowText = ""
@@ -20,12 +21,13 @@ struct SettingsView: View {
             mouseSection
             holdDurationSection
             excludedAppsSection
+            hudSection
             exportSection
             debugSection
         }
         .formStyle(.grouped)
         .padding(12)
-        .frame(width: 480, height: 680)
+        .frame(width: 480, height: 820)
         .onAppear {
             holdDurationText = "\(settings.maxHoldDurationMs)"
             doubleTapWindowText = "\(settings.doubleTapWindowMs)"
@@ -228,6 +230,41 @@ struct SettingsView: View {
         }
     }
 
+    private var hudSection: some View {
+        Section {
+            Toggle("Show save confirmation", isOn: $hudSettings.hudEnabled)
+            Toggle("Play sound on save", isOn: $hudSettings.soundEnabled)
+
+            Picker("Position", selection: $hudSettings.corner) {
+                ForEach(HUDCorner.allCases) { corner in
+                    Text(corner.displayName).tag(corner)
+                }
+            }
+            .disabled(!hudSettings.hudEnabled)
+
+            HStack(spacing: 6) {
+                Text("Duration")
+                Spacer()
+                Text(String(format: "%.1f s", hudSettings.durationSeconds))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            Slider(
+                value: $hudSettings.durationSeconds,
+                in: HUDSettings.minDuration...HUDSettings.maxDuration,
+                step: 0.1
+            )
+            .disabled(!hudSettings.hudEnabled)
+
+            Text("⌘-click the confirmation pill to open that clip in the panel. Reduce Motion uses a cross-fade instead of the expand animation.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        } header: {
+            Text("Save Confirmation")
+        }
+    }
+
     private var exportSection: some View {
         Section {
             Toggle("Download remote images", isOn: $exportSettings.downloadRemoteImages)
@@ -363,7 +400,7 @@ final class SettingsWindowController: NSWindowController {
 
     private init() {
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 480, height: 680),
+            contentRect: NSRect(x: 0, y: 0, width: 480, height: 820),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
@@ -389,4 +426,5 @@ final class SettingsWindowController: NSWindowController {
 
 extension Notification.Name {
     static let zincShiftFilterSettingsDidChange = Notification.Name("ZincShiftFilterSettingsDidChange")
+    static let zincUndoDeleteRequested = Notification.Name("ZincUndoDeleteRequested")
 }

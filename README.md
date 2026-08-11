@@ -62,8 +62,11 @@ The first time you save a selection from Safari, Chrome, Arc, or Edge, macOS wil
 | Navigate list | ↑ / ↓ |
 | Toggle selection | Space |
 | Copy | Return or Cmd+C |
-| Delete | Delete |
+| Delete | Cmd+Delete |
+| Undo delete | Cmd+Z |
 | Close panel | Esc |
+
+After a capture, the save confirmation pill shows a **⌘-click to open** hint — hold Command and click the pill to jump to that clip in the panel. Sound, HUD visibility, position, and duration are configurable in **Settings…**.
 
 ## Menu Bar
 
@@ -73,8 +76,8 @@ Click the clipboard icon in the menu bar for:
 - Settings…
 - Open Zinc Folder
 - Choose Zinc Folder…
-- Clear All Clips
 - Open Accessibility Settings
+- Clear All Clips (destructive; confirmation required)
 - Quit Zinc
 
 ### Double-Shift Settings
@@ -84,6 +87,14 @@ Open **Settings…** to tune false-positive filters without disabling Zinc in de
 - **Ignore Shift while a mouse button is held** — skips Shift+drag resize/scale
 - **Require short Shift taps** — longer holds (e.g. constrain proportions) do not arm capture
 - **Excluded Apps** — disable double-Shift per app; Option+Shift+V still works
+
+### Save Confirmation Settings
+
+- **Show save confirmation** — toggle the HUD pill independently of sound
+- **Play sound on save** — mute Tink without hiding the HUD
+- **Position** — choose a screen corner for the pill
+- **Duration** — how long an expanded confirmation stays visible
+- Reduce Motion uses a cross-fade instead of the width-expand animation
 
 ## Markdown Vault
 

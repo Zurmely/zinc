@@ -12,6 +12,7 @@ enum SaveHUD {
             playSound: true,
             expands: true,
             clipID: clipID,
+            showOpenHint: clipID != nil,
             recoveryAction: nil
         )
     }
@@ -23,6 +24,7 @@ enum SaveHUD {
             playSound: false,
             expands: true,
             clipID: clipID,
+            showOpenHint: clipID != nil,
             recoveryAction: nil
         )
     }
@@ -34,6 +36,7 @@ enum SaveHUD {
             playSound: false,
             expands: false,
             clipID: nil,
+            showOpenHint: false,
             recoveryAction: nil
         )
     }
@@ -45,6 +48,7 @@ enum SaveHUD {
             playSound: false,
             expands: error.hudHint != nil,
             clipID: nil,
+            showOpenHint: error.recoveryAction != nil,
             recoveryAction: error.recoveryAction
         )
     }
@@ -56,6 +60,7 @@ enum SaveHUD {
             playSound: true,
             expands: false,
             clipID: nil,
+            showOpenHint: false,
             recoveryAction: nil
         )
     }
@@ -66,20 +71,34 @@ enum SaveHUD {
         playSound: Bool,
         expands: Bool,
         clipID: UUID?,
+        showOpenHint: Bool,
         recoveryAction: ZincError.RecoveryAction?
     ) {
         DispatchQueue.main.async {
+            let settings = HUDSettings.shared
+            let shouldPlaySound = playSound && settings.soundEnabled
+
             dismissWorkItem?.cancel()
             dismissWorkItem = nil
             removeClickMonitor()
+
+            guard settings.hudEnabled else {
+                if shouldPlaySound {
+                    NSSound(named: "Tink")?.play()
+                }
+                return
+            }
 
             let hud = chrome ?? HUDChrome()
             chrome = hud
             hud.show(
                 title: title,
                 preview: preview,
-                playSound: playSound,
+                playSound: shouldPlaySound,
                 expands: expands,
+                showOpenHint: showOpenHint,
+                corner: settings.corner,
+                durationSeconds: settings.durationSeconds,
                 onScheduleDismiss: { work in
                     dismissWorkItem = work
                 },
@@ -149,10 +168,12 @@ private final class HUDChrome {
     private let titleLabel: NSTextField
     private let separator: NSTextField
     private let previewLabel: NSTextField
+    private let hintLabel: NSTextField
     private let stack: NSStackView
     private let contentWidthConstraint: NSLayoutConstraint
     private let previewWidthConstraint: NSLayoutConstraint
     private let separatorWidthConstraint: NSLayoutConstraint
+    private let hintWidthConstraint: NSLayoutConstraint
 
     private let height: CGFloat = 36
     private let horizontalPadding: CGFloat = 14
@@ -179,12 +200,20 @@ private final class HUDChrome {
         previewLabel.isHidden = true
         previewLabel.alphaValue = 0
 
+        hintLabel = HUDChrome.makeLabel("⌘-click to open", weight: .medium, size: 11, color: .tertiaryLabelColor)
+        hintLabel.setContentHuggingPriority(.required, for: .horizontal)
+        hintLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        hintLabel.isHidden = true
+        hintLabel.alphaValue = 0
+
         previewWidthConstraint = previewLabel.widthAnchor.constraint(equalToConstant: 0)
         previewWidthConstraint.isActive = true
         separatorWidthConstraint = separator.widthAnchor.constraint(equalToConstant: 0)
         separatorWidthConstraint.isActive = true
+        hintWidthConstraint = hintLabel.widthAnchor.constraint(equalToConstant: 0)
+        hintWidthConstraint.isActive = true
 
-        stack = NSStackView(views: [titleLabel, separator, previewLabel])
+        stack = NSStackView(views: [titleLabel, separator, previewLabel, hintLabel])
         stack.orientation = .horizontal
         stack.alignment = .centerY
         stack.spacing = 0
@@ -233,55 +262,68 @@ private final class HUDChrome {
         preview: String?,
         playSound: Bool,
         expands: Bool,
+        showOpenHint: Bool,
+        corner: HUDCorner,
+        durationSeconds: Double,
         onScheduleDismiss: (DispatchWorkItem) -> Void,
         onInstallClickMonitor: () -> Void
     ) {
         titleLabel.stringValue = title
 
         let shouldExpand = expands && !(preview ?? "").isEmpty
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let titleWidth = HUDChrome.measuredWidth(titleLabel)
 
         var previewWidth: CGFloat = 0
         var separatorWidth: CGFloat = 0
+        var hintWidth: CGFloat = 0
 
         if shouldExpand, let preview {
             previewLabel.stringValue = preview
             previewWidth = min(max(HUDChrome.measuredWidth(previewLabel), 1), maxPreviewWidth)
             separatorWidth = max(HUDChrome.measuredWidth(separator), 6)
-            separator.isHidden = true
-            previewLabel.isHidden = true
-            separator.alphaValue = 0
-            previewLabel.alphaValue = 0
-            previewWidthConstraint.constant = 0
-            separatorWidthConstraint.constant = 0
-            stack.spacing = 0
         } else {
             previewLabel.stringValue = ""
-            separator.isHidden = true
-            previewLabel.isHidden = true
-            separator.alphaValue = 0
-            previewLabel.alphaValue = 0
-            previewWidthConstraint.constant = 0
-            separatorWidthConstraint.constant = 0
-            stack.spacing = 0
+        }
+
+        if showOpenHint {
+            hintWidth = max(HUDChrome.measuredWidth(hintLabel), 1)
         }
 
         let compactWidth = horizontalPadding * 2 + titleWidth
-        let expandedWidth = shouldExpand
-            ? compactWidth + stackSpacing + separatorWidth + stackSpacing + previewWidth
-            : compactWidth
-
-        contentWidthConstraint.constant = compactWidth
-
-        let screen = NSScreen.main ?? NSScreen.screens.first!
-        let screenFrame = screen.visibleFrame
-        let y = screenFrame.minY + 52
-
-        func framed(_ width: CGFloat) -> NSRect {
-            NSRect(x: screenFrame.midX - width / 2, y: y, width: width, height: height)
+        var expandedWidth = compactWidth
+        if shouldExpand {
+            expandedWidth += stackSpacing + separatorWidth + stackSpacing + previewWidth
+        }
+        if showOpenHint {
+            expandedWidth += stackSpacing + hintWidth
         }
 
-        window.setFrame(framed(compactWidth), display: true)
+        let screen = PanelGeometry.screenContainingMouse()
+        let screenFrame = screen.visibleFrame
+
+        func framed(_ width: CGFloat) -> NSRect {
+            HUDChrome.frame(for: corner, width: width, height: height, in: screenFrame)
+        }
+
+        let startExpanded = shouldExpand && reduceMotion
+        let initialWidth = startExpanded ? expandedWidth : compactWidth
+        contentWidthConstraint.constant = initialWidth
+
+        if startExpanded {
+            applyExpandedLayout(
+                separatorWidth: separatorWidth,
+                previewWidth: previewWidth,
+                hintWidth: hintWidth,
+                showPreview: shouldExpand,
+                showHint: showOpenHint,
+                animated: false
+            )
+        } else {
+            applyCollapsedLayout(showHint: false)
+        }
+
+        window.setFrame(framed(initialWidth), display: true)
         window.alphaValue = 0
         window.orderFrontRegardless()
 
@@ -297,29 +339,68 @@ private final class HUDChrome {
 
         onInstallClickMonitor()
 
-        if shouldExpand {
+        if shouldExpand, !reduceMotion {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { [weak self] in
                 guard let self, self.window.isVisible else { return }
-
-                self.separator.isHidden = false
-                self.previewLabel.isHidden = false
 
                 NSAnimationContext.runAnimationGroup { context in
                     context.duration = 0.48
                     context.allowsImplicitAnimation = true
                     context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                    self.stack.animator().spacing = self.stackSpacing
-                    self.separatorWidthConstraint.animator().constant = separatorWidth
-                    self.previewWidthConstraint.animator().constant = previewWidth
+                    self.applyExpandedLayout(
+                        separatorWidth: separatorWidth,
+                        previewWidth: previewWidth,
+                        hintWidth: hintWidth,
+                        showPreview: true,
+                        showHint: showOpenHint,
+                        animated: true
+                    )
                     self.contentWidthConstraint.animator().constant = expandedWidth
-                    self.separator.animator().alphaValue = 1
-                    self.previewLabel.animator().alphaValue = 1
                     self.window.animator().setFrame(framed(expandedWidth), display: true)
+                }
+            }
+        } else if showOpenHint, !shouldExpand {
+            // Compact HUD with hint only — reveal after fade-in.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+                guard let self, self.window.isVisible else { return }
+                let withHint = compactWidth + stackSpacing + hintWidth
+                if reduceMotion {
+                    self.applyExpandedLayout(
+                        separatorWidth: 0,
+                        previewWidth: 0,
+                        hintWidth: hintWidth,
+                        showPreview: false,
+                        showHint: true,
+                        animated: false
+                    )
+                    self.contentWidthConstraint.constant = withHint
+                    self.window.setFrame(framed(withHint), display: true)
+                } else {
+                    NSAnimationContext.runAnimationGroup { context in
+                        context.duration = 0.35
+                        context.allowsImplicitAnimation = true
+                        self.applyExpandedLayout(
+                            separatorWidth: 0,
+                            previewWidth: 0,
+                            hintWidth: hintWidth,
+                            showPreview: false,
+                            showHint: true,
+                            animated: true
+                        )
+                        self.contentWidthConstraint.animator().constant = withHint
+                        self.window.animator().setFrame(framed(withHint), display: true)
+                    }
                 }
             }
         }
 
-        let hold: TimeInterval = shouldExpand ? 2.4 : 1.5
+        let hold: TimeInterval
+        if shouldExpand {
+            hold = durationSeconds
+        } else {
+            hold = min(durationSeconds, 1.5)
+        }
+
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.window.isVisible else { return }
             NSAnimationContext.runAnimationGroup({ context in
@@ -336,6 +417,91 @@ private final class HUDChrome {
 
     func hide() {
         window.orderOut(nil)
+    }
+
+    private func applyCollapsedLayout(showHint: Bool) {
+        separator.isHidden = true
+        previewLabel.isHidden = true
+        hintLabel.isHidden = !showHint
+        separator.alphaValue = 0
+        previewLabel.alphaValue = 0
+        hintLabel.alphaValue = showHint ? 1 : 0
+        previewWidthConstraint.constant = 0
+        separatorWidthConstraint.constant = 0
+        hintWidthConstraint.constant = showHint ? max(HUDChrome.measuredWidth(hintLabel), 1) : 0
+        stack.spacing = showHint ? stackSpacing : 0
+    }
+
+    private func applyExpandedLayout(
+        separatorWidth: CGFloat,
+        previewWidth: CGFloat,
+        hintWidth: CGFloat,
+        showPreview: Bool,
+        showHint: Bool,
+        animated: Bool
+    ) {
+        separator.isHidden = !showPreview
+        previewLabel.isHidden = !showPreview
+        hintLabel.isHidden = !showHint
+
+        let setAlpha = { (view: NSView, value: CGFloat) in
+            if animated {
+                view.animator().alphaValue = value
+            } else {
+                view.alphaValue = value
+            }
+        }
+        let setConstant = { (constraint: NSLayoutConstraint, value: CGFloat) in
+            if animated {
+                constraint.animator().constant = value
+            } else {
+                constraint.constant = value
+            }
+        }
+
+        setAlpha(separator, showPreview ? 1 : 0)
+        setAlpha(previewLabel, showPreview ? 1 : 0)
+        setAlpha(hintLabel, showHint ? 1 : 0)
+        setConstant(separatorWidthConstraint, showPreview ? separatorWidth : 0)
+        setConstant(previewWidthConstraint, showPreview ? previewWidth : 0)
+        setConstant(hintWidthConstraint, showHint ? hintWidth : 0)
+
+        let spacing: CGFloat = (showPreview || showHint) ? stackSpacing : 0
+        if animated {
+            stack.animator().spacing = spacing
+        } else {
+            stack.spacing = spacing
+        }
+    }
+
+    private static func frame(for corner: HUDCorner, width: CGFloat, height: CGFloat, in screenFrame: NSRect) -> NSRect {
+        let margin: CGFloat = 52
+        let sideMargin: CGFloat = 24
+        let x: CGFloat
+        let y: CGFloat
+
+        switch corner {
+        case .bottomCenter:
+            x = screenFrame.midX - width / 2
+            y = screenFrame.minY + margin
+        case .bottomLeft:
+            x = screenFrame.minX + sideMargin
+            y = screenFrame.minY + margin
+        case .bottomRight:
+            x = screenFrame.maxX - width - sideMargin
+            y = screenFrame.minY + margin
+        case .topCenter:
+            x = screenFrame.midX - width / 2
+            y = screenFrame.maxY - height - margin
+        case .topLeft:
+            x = screenFrame.minX + sideMargin
+            y = screenFrame.maxY - height - margin
+        case .topRight:
+            x = screenFrame.maxX - width - sideMargin
+            y = screenFrame.maxY - height - margin
+        }
+
+        return NSRect(x: x, y: y, width: width, height: height)
     }
 
     private static func measuredWidth(_ label: NSTextField) -> CGFloat {

@@ -47,6 +47,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let editMenuItem = NSMenuItem()
         mainMenu.addItem(editMenuItem)
         let editMenu = NSMenu(title: "Edit")
+        editMenu.addItem(withTitle: "Undo", action: #selector(undoDeleteFromMenu(_:)), keyEquivalent: "z")
+        editMenu.addItem(.separator())
         editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
         editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
@@ -54,6 +56,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         editMenuItem.submenu = editMenu
 
         NSApp.mainMenu = mainMenu
+    }
+
+    @objc private func undoDeleteFromMenu(_ sender: Any?) {
+        // Prefer the panel’s undo path when it is open so selection restores correctly.
+        if ClipPanelController.shared.window?.isVisible == true {
+            NotificationCenter.default.post(name: .zincUndoDeleteRequested, object: nil)
+            return
+        }
+        _ = ClipStore.shared.undoLastDelete()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -85,8 +96,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: "Open Zinc Folder", action: #selector(openVaultFolder), keyEquivalent: "")
         menu.addItem(withTitle: "Choose Zinc Folder…", action: #selector(chooseVaultFolder), keyEquivalent: "")
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Clear All Clips", action: #selector(clearClips), keyEquivalent: "")
         menu.addItem(withTitle: "Open Accessibility Settings", action: #selector(openAccessibility), keyEquivalent: "")
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Clear All Clips", action: #selector(clearClips), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Zinc", action: #selector(quit), keyEquivalent: "q")
 
@@ -221,9 +233,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func clearClips() {
         let alert = NSAlert()
         alert.messageText = "Clear all saved clips?"
-        alert.informativeText = "This cannot be undone. Exported Markdown files will be moved to the Trash."
-        alert.alertStyle = .warning
-        alert.addButton(withTitle: "Clear")
+        alert.informativeText = "This cannot be undone from Zinc. Exported Markdown files will be moved to the Trash. Index entries will be permanently removed."
+        alert.alertStyle = .critical
+        alert.addButton(withTitle: "Clear All Clips")
         alert.addButton(withTitle: "Cancel")
 
         if alert.runModal() == .alertFirstButtonReturn {

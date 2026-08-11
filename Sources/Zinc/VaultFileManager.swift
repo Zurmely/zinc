@@ -1,19 +1,28 @@
 import Foundation
 import ZincCore
 
+/// A vault item moved to Trash, with enough info to put it back.
+struct TrashedVaultItem: Equatable {
+    let originalURL: URL
+    let trashedURL: URL
+}
+
 enum VaultFileManager {
     private static let queue = DispatchQueue(label: "com.zurmely.zinc.vault-trash")
 
     static func trashInBackground(markdownPaths: [String]) {
         guard !markdownPaths.isEmpty else { return }
         queue.async {
-            trash(markdownPaths: markdownPaths)
+            _ = trashAndRecord(markdownPaths: markdownPaths)
         }
     }
 
-    static func trash(markdownPaths: [String]) {
+    /// Moves markdown (+ sibling assets) to Trash and returns restore records.
+    @discardableResult
+    static func trashAndRecord(markdownPaths: [String]) -> [TrashedVaultItem] {
         let vaultRoot = VaultSettings.vaultURL
         let fileManager = FileManager.default
+        var trashed: [TrashedVaultItem] = []
 
         for path in markdownPaths {
             let markdownURL = VaultPathSafety.resolveMarkdownURL(path, vaultRoot: vaultRoot)
@@ -47,21 +56,60 @@ enum VaultFileManager {
             let baseName = markdownURL.deletingPathExtension().lastPathComponent
             let assetsURL = parentDirectory.appendingPathComponent("\(baseName)-assets", isDirectory: true)
 
-            trashItem(at: assetsURL, fileManager: fileManager)
-            trashItem(at: markdownURL, fileManager: fileManager)
+            if let item = trashItem(at: assetsURL, fileManager: fileManager) {
+                trashed.append(item)
+            }
+            if let item = trashItem(at: markdownURL, fileManager: fileManager) {
+                trashed.append(item)
+            }
 
             if VaultPathSafety.contains(parentDirectory, vaultRoot: vaultRoot) {
                 pruneEmptyDirectories(startingAt: parentDirectory, vaultRoot: vaultRoot, fileManager: fileManager)
             }
         }
+
+        return trashed
     }
 
-    private static func trashItem(at url: URL, fileManager: FileManager) {
-        guard fileManager.fileExists(atPath: url.path) else { return }
+    static func trash(markdownPaths: [String]) {
+        _ = trashAndRecord(markdownPaths: markdownPaths)
+    }
+
+    /// Restores previously trashed vault items to their original paths.
+    static func restoreFromTrash(_ items: [TrashedVaultItem]) {
+        let fileManager = FileManager.default
+        // Restore markdown before assets so parent dirs exist; reverse of trash order is fine too.
+        for item in items.reversed() {
+            restoreItem(item, fileManager: fileManager)
+        }
+    }
+
+    private static func trashItem(at url: URL, fileManager: FileManager) -> TrashedVaultItem? {
+        guard fileManager.fileExists(atPath: url.path) else { return nil }
         do {
-            try fileManager.trashItem(at: url, resultingItemURL: nil)
+            var resulting: NSURL?
+            try fileManager.trashItem(at: url, resultingItemURL: &resulting)
+            guard let trashedURL = resulting as URL? else { return nil }
+            return TrashedVaultItem(originalURL: url, trashedURL: trashedURL)
         } catch {
             ErrorReporter.report(.trashFailed(path: url.path, underlying: error))
+            return nil
+        }
+    }
+
+    private static func restoreItem(_ item: TrashedVaultItem, fileManager: FileManager) {
+        guard fileManager.fileExists(atPath: item.trashedURL.path) else { return }
+
+        let destination = item.originalURL
+        let parent = destination.deletingLastPathComponent()
+        do {
+            try fileManager.createDirectory(at: parent, withIntermediateDirectories: true)
+            if fileManager.fileExists(atPath: destination.path) {
+                try fileManager.removeItem(at: destination)
+            }
+            try fileManager.moveItem(at: item.trashedURL, to: destination)
+        } catch {
+            ErrorReporter.report(.trashFailed(path: destination.path, underlying: error))
         }
     }
 
