@@ -124,7 +124,7 @@ struct MarkdownPreviewView: View {
         }
     }
 
-    private func loadImage(relativePath: String) -> NSImage? {
+    private func resolvedImageURL(relativePath: String) -> URL? {
         guard let markdownBaseURL else { return nil }
         if relativePath.hasPrefix("/") {
             return URL(fileURLWithPath: relativePath)

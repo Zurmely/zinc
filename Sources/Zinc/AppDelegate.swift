@@ -218,6 +218,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ) { [weak self] _ in
             self?.showSettings()
         }
+
+        NotificationCenter.default.addObserver(
+            forName: .zincReindexFromVault,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.reindexFromVault()
+        }
+        NotificationCenter.default.addObserver(
+            forName: .zincExportArchive,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.exportArchive()
+        }
+        NotificationCenter.default.addObserver(
+            forName: .zincImportArchive,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.importArchive()
+        }
+
     }
 
     @objc private func showPanel() {
@@ -361,7 +384,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         if alert.runModal() == .alertFirstButtonReturn {
             let count = ClipStore.shared.reindexFromVault()
-            updateStatusTooltip()
+            updateStatusItemAppearance()
             let done = NSAlert()
             done.messageText = count == 1 ? "1 clip indexed" : "\(count) clips indexed"
             done.informativeText = "Clip history was rebuilt from Markdown files in your Zinc folder."
@@ -396,28 +419,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func quit() {
         NSApp.terminate(nil)
     }
-
-        NotificationCenter.default.addObserver(
-            forName: .zincReindexFromVault,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            self?.reindexFromVault()
-        }
-        NotificationCenter.default.addObserver(
-            forName: .zincExportArchive,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            self?.exportArchive()
-        }
-        NotificationCenter.default.addObserver(
-            forName: .zincImportArchive,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            self?.importArchive()
-        }
 
     private func registerPanelHotKey() {
         let hotKey = ShortcutSettings.shared.panelHotKey

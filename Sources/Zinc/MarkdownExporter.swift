@@ -108,35 +108,6 @@ final class MarkdownExporter {
         }
     }
 
-    func buildDocument(clip: Clip, body: String) -> String {
-        var frontMatter = [
-            "---",
-            "id: \(clip.id.uuidString)",
-            "app: \(YamlEscape.escape(clip.appName))",
-            "bundle: \(YamlEscape.escape(clip.bundleID))",
-        ]
-
-        if let pageURL = clip.pageURL, !pageURL.isEmpty {
-            frontMatter.append("url: \(YamlEscape.escape(pageURL))")
-        }
-
-        let title = Self.deriveTitle(pageTitle: clip.pageTitle, body: body)
-        frontMatter.append("title: \(YamlEscape.escape(title))")
-
-        if clip.isPinned {
-            frontMatter.append("pinned: true")
-        }
-
-        let isoFormatter = ISO8601DateFormatter()
-        isoFormatter.formatOptions = [.withInternetDateTime]
-        let saved = isoFormatter.string(from: clip.savedAt)
-        frontMatter.append("saved: \(saved)")
-        frontMatter.append("---")
-
-        return frontMatter.joined(separator: "\n") + "\n\n" + body.trimmingCharacters(in: .whitespacesAndNewlines) + "\n"
-    }
-
-    /// Prefer page title, then first markdown heading, then first non-empty content line.
     static func deriveTitle(pageTitle: String?, body: String) -> String {
         if let pageTitle, !pageTitle.isEmpty {
             return pageTitle
@@ -157,6 +128,112 @@ final class MarkdownExporter {
         }
 
         return "Untitled"
+    }
+
+    func buildDocument(clip: Clip, body: String) -> String {
+        var frontMatter = [
+            "---",
+            "id: \(clip.id.uuidString)",
+            "app: \(YamlEscape.escape(clip.appName))",
+            "bundle: \(YamlEscape.escape(clip.bundleID))",
+        ]
+
+        if let pageURL = clip.pageURL, !pageURL.isEmpty {
+            frontMatter.append("url: \(YamlEscape.escape(pageURL))")
+        }
+        let title = Self.deriveTitle(pageTitle: clip.pageTitle, body: body)
+        frontMatter.append("title: \(YamlEscape.escape(title))")
+
+        if clip.isPinned {
+            frontMatter.append("pinned: true")
+        }
+
+        let isoFormatter = ISO8601DateFormatter()
+        isoFormatter.formatOptions = [.withInternetDateTime]
+        let saved = isoFormatter.string(from: clip.savedAt)
+        frontMatter.append("saved: \(saved)")
+        frontMatter.append("---")
+
+        return frontMatter.joined(separator: "\n") + "\n\n" + body.trimmingCharacters(in: .whitespacesAndNewlines) + "\n"
+    }
+
+    /// Writes or clears `pinned: true` in an existing vault markdown file's front matter.
+    func updatePinnedFrontMatter(for clip: Clip) {
+        guard let storedPath = clip.markdownPath else { return }
+        let fileURL = VaultSettings.resolveMarkdownURL(storedPath)
+        guard FileManager.default.fileExists(atPath: fileURL.path),
+              let contents = try? String(contentsOf: fileURL, encoding: .utf8) else {
+            return
+        }
+
+        let updated = Self.upsertFrontMatterValue(
+            in: contents,
+            key: "pinned",
+            value: clip.isPinned ? "true" : nil
+        )
+        guard updated != contents else { return }
+
+        do {
+            let tempURL = fileURL.appendingPathExtension("tmp")
+            try updated.write(to: tempURL, atomically: true, encoding: .utf8)
+            if FileManager.default.fileExists(atPath: fileURL.path) {
+                try FileManager.default.removeItem(at: fileURL)
+            }
+            try FileManager.default.moveItem(at: tempURL, to: fileURL)
+            Task { @MainActor in
+                MarkdownPreviewStore.shared.invalidate(ids: [clip.id])
+                MarkdownPreviewStore.shared.loadIfNeeded(for: clip)
+            }
+        } catch {
+            ErrorReporter.log(.markdownWriteFailed(error))
+        }
+    }
+
+    /// Sets `key: value` in YAML front matter, or removes the key when `value` is nil.
+    static func upsertFrontMatterValue(in contents: String, key: String, value: String?) -> String {
+        let lines = contents.components(separatedBy: .newlines)
+        guard lines.first == "---" else {
+            guard let value else { return contents }
+            return "---\n\(key): \(value)\n---\n\n" + contents
+        }
+
+        var result: [String] = ["---"]
+        var index = 1
+        var replaced = false
+        while index < lines.count {
+            let line = lines[index]
+            if line == "---" {
+                if let value, !replaced {
+                    result.append("\(key): \(value)")
+                    replaced = true
+                }
+                result.append("---")
+                index += 1
+                break
+            }
+
+            if let separator = line.firstIndex(of: ":") {
+                let lineKey = String(line[..<separator]).trimmingCharacters(in: .whitespaces)
+                if lineKey == key {
+                    if let value {
+                        result.append("\(key): \(value)")
+                        replaced = true
+                    }
+                    index += 1
+                    continue
+                }
+            }
+            result.append(line)
+            index += 1
+        }
+
+        if index < lines.count {
+            result.append(contentsOf: lines[index...])
+        } else if let value, !replaced {
+            result = ["---", "\(key): \(value)", "---"] + Array(lines.dropFirst())
+        }
+
+        return result.joined(separator: "\n")
     }
 
     internal func processImages(

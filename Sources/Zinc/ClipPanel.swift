@@ -194,6 +194,9 @@ final class ClipPanelController: NSWindowController, NSWindowDelegate {
 @MainActor
 final class ClipPanelViewModel: ObservableObject {
     /// Raw search field text. Filtering is debounced via `debouncedQuery`.
+    @Published var selectedAppFilters: Set<String> = []
+    @Published var selectedContentTypeFilters: Set<String> = []
+
     @Published var searchText = "" {
         didSet { scheduleDebouncedQueryUpdate() }
     }
@@ -361,24 +364,42 @@ final class ClipPanelViewModel: ObservableObject {
         filterGeneration += 1
         let generation = filterGeneration
         let query = debouncedQuery
+        let appFilters = selectedAppFilters
+        let typeFilters = selectedContentTypeFilters
         let clips = ClipStore.shared.clips
 
+        let applyFacetFilters: ([Clip]) -> [Clip] = { input in
+            input.filter { clip in
+                if !appFilters.isEmpty, !appFilters.contains(clip.appName) {
+                    return false
+                }
+                if !typeFilters.isEmpty {
+                    let label = MarkdownPreviewStore.shared.document(for: clip).contentTypeLabel
+                    if !typeFilters.contains(label) {
+                        return false
+                    }
+                }
+                return true
+            }
+            .sorted(by: Clip.displayOrder)
+        }
+
         guard !query.isEmpty else {
-            filteredClips = clips
+            filteredClips = applyFacetFilters(clips)
             return
         }
 
         if clips.count < Self.offMainFilterThreshold {
-            filteredClips = ClipSearch.filter(clips, query: query)
+            filteredClips = applyFacetFilters(ClipSearch.filter(clips, query: query))
             return
         }
 
         filterTask = Task { @MainActor [weak self] in
-            let result = await Task.detached(priority: .userInitiated) {
+            let searched = await Task.detached(priority: .userInitiated) {
                 ClipSearch.filter(clips, query: query)
             }.value
             guard let self, !Task.isCancelled, generation == self.filterGeneration else { return }
-            self.filteredClips = result
+            self.filteredClips = applyFacetFilters(searched)
         }
     }
 
@@ -412,6 +433,24 @@ final class ClipPanelViewModel: ObservableObject {
         focusedIndex = index
         selectionAnchorIndex = index
         selectedIDs = [clips[index].id]
+    }
+
+    func toggleAppFilter(_ appName: String) {
+        if selectedAppFilters.contains(appName) {
+            selectedAppFilters.remove(appName)
+        } else {
+            selectedAppFilters.insert(appName)
+        }
+        recomputeFilteredClips()
+    }
+
+    func toggleContentTypeFilter(_ contentType: String) {
+        if selectedContentTypeFilters.contains(contentType) {
+            selectedContentTypeFilters.remove(contentType)
+        } else {
+            selectedContentTypeFilters.insert(contentType)
+        }
+        recomputeFilteredClips()
     }
 
     func toggleSelection(_ id: UUID) {
@@ -500,7 +539,8 @@ final class ClipPanelViewModel: ObservableObject {
             return false
         }
 
-        let clips = filteredClips(from: ClipStore.shared.clips)
+        recomputeFilteredClips()
+        let clips = filteredClips
         if let first = restored.first, let index = clips.firstIndex(where: { $0.id == first.id }) {
             selectOnly(index: index, in: clips)
         }

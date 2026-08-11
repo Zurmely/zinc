@@ -9,6 +9,8 @@ struct SettingsView: View {
     @ObservedObject private var shortcutSettings = ShortcutSettings.shared
     @ObservedObject private var exportSettings = ExportSettings.shared
     @ObservedObject private var launchAtLogin = LaunchAtLoginController.shared
+    @ObservedObject private var hudSettings = HUDSettings.shared
+    @ObservedObject private var retentionSettings = RetentionSettings.shared
     @Environment(\.appearsActive) private var appearsActive
     @State private var selectedExcludedIDs = Set<String>()
     @State private var holdDurationText = ""
@@ -29,6 +31,7 @@ struct SettingsView: View {
             holdDurationSection
             excludedAppsSection
             hudSection
+            retentionSection
             exportSection
             vaultMaintenanceSection
             debugSection
@@ -323,6 +326,103 @@ struct SettingsView: View {
                 .fixedSize(horizontal: false, vertical: true)
         } header: {
             Text("Vault")
+        }
+    }
+
+    private var retentionSection: some View {
+        Section {
+            HStack(spacing: 6) {
+                Text("Max clips")
+                Spacer()
+                TextField("", text: $maxClipCountText)
+                    .textFieldStyle(.roundedBorder)
+                    .multilineTextAlignment(.trailing)
+                    .monospacedDigit()
+                    .frame(width: 72)
+                    .focused($maxClipCountFocused)
+                    .onSubmit { commitMaxClipCountText() }
+                    .onChange(of: maxClipCountText) { _, newValue in
+                        let filtered = newValue.filter(\.isNumber)
+                        if filtered != newValue {
+                            maxClipCountText = filtered
+                        }
+                    }
+                    .onChange(of: maxClipCountFocused) { _, focused in
+                        if !focused {
+                            commitMaxClipCountText()
+                        }
+                    }
+            }
+            Text("0 keeps unlimited history. Oldest clips are removed first when the limit is exceeded.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: 6) {
+                Text("Max age")
+                Spacer()
+                TextField("", text: $maxAgeDaysText)
+                    .textFieldStyle(.roundedBorder)
+                    .multilineTextAlignment(.trailing)
+                    .monospacedDigit()
+                    .frame(width: 72)
+                    .focused($maxAgeDaysFocused)
+                    .onSubmit { commitMaxAgeDaysText() }
+                    .onChange(of: maxAgeDaysText) { _, newValue in
+                        let filtered = newValue.filter(\.isNumber)
+                        if filtered != newValue {
+                            maxAgeDaysText = filtered
+                        }
+                    }
+                    .onChange(of: maxAgeDaysFocused) { _, focused in
+                        if !focused {
+                            commitMaxAgeDaysText()
+                        }
+                    }
+                Text("days")
+                    .foregroundStyle(.secondary)
+            }
+            Text("0 disables age-based cleanup. Index text is capped (~4 KB per clip); full content stays in the vault.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        } header: {
+            Text("Retention")
+        }
+    }
+
+    private var hudSection: some View {
+        Section {
+            Toggle("Show save confirmation", isOn: $hudSettings.hudEnabled)
+            Toggle("Play sound on save", isOn: $hudSettings.soundEnabled)
+
+            Picker("Position", selection: $hudSettings.corner) {
+                ForEach(HUDCorner.allCases) { corner in
+                    Text(corner.displayName).tag(corner)
+                }
+            }
+            .disabled(!hudSettings.hudEnabled)
+
+            HStack(spacing: 6) {
+                Text("Duration")
+                Spacer()
+                Text(String(format: "%.1f s", hudSettings.durationSeconds))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            Slider(
+                value: $hudSettings.durationSeconds,
+                in: HUDSettings.minDuration...HUDSettings.maxDuration,
+                step: 0.1
+            )
+            .disabled(!hudSettings.hudEnabled)
+
+            Text("⌘-click the confirmation pill to open that clip in the panel. Reduce Motion uses a cross-fade instead of the expand animation.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        } header: {
+            Text("Save Confirmation")
         }
     }
 

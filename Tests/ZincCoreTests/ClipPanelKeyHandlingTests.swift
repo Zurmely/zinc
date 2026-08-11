@@ -29,7 +29,7 @@ final class ClipPanelKeyHandlingTests: XCTestCase {
     }
 
     @MainActor
-    func testMoveFocusWrapsAndUpdatesSingleSelection() {
+    func testMoveFocusClampsAtEdgesAndUpdatesSingleSelection() {
         let vm = ClipPanelViewModel()
         let clips = makeClips(["a", "b", "c"])
         vm.selectOnly(index: 0, in: clips)
@@ -39,12 +39,13 @@ final class ClipPanelKeyHandlingTests: XCTestCase {
         XCTAssertEqual(vm.selectedIDs, [clips[1].id])
 
         vm.moveFocus(by: 1, in: clips)
-        vm.moveFocus(by: 1, in: clips)
+        vm.moveFocus(by: 1, in: clips) // would wrap under old behavior; clamp stays on last
+        XCTAssertEqual(vm.focusedIndex, 2)
+        XCTAssertEqual(vm.selectedIDs, [clips[2].id])
+
+        vm.moveFocus(by: -10, in: clips)
         XCTAssertEqual(vm.focusedIndex, 0)
         XCTAssertEqual(vm.selectedIDs, [clips[0].id])
-
-        vm.moveFocus(by: -1, in: clips)
-        XCTAssertEqual(vm.focusedIndex, 2)
     }
 
     @MainActor

@@ -6,6 +6,16 @@ struct ClipListView: View {
     @ObservedObject var viewModel: ClipPanelViewModel
     @ObservedObject private var store = ClipStore.shared
     @ObservedObject private var previewStore = MarkdownPreviewStore.shared
+
+    private var availableAppFilters: [String] {
+        Array(Set(store.clips.map(\.appName))).sorted()
+    }
+
+    private var availableContentTypeFilters: [String] {
+        let labels = store.clips.map { previewStore.document(for: $0).contentTypeLabel }
+        return Array(Set(labels)).sorted()
+    }
+
     @ObservedObject private var shiftMonitor = ShiftShiftMonitor.shared
     @FocusState private var searchFocused: Bool
     @AccessibilityFocusState private var voFocusedClipID: UUID?
@@ -269,7 +279,7 @@ struct ClipListView: View {
                             },
                             onCopy: {
                                 viewModel.selectOnly(index: index, in: filteredClips)
-                                viewModel.copySelectedAndClose(from: store, clips: filteredClips)
+                                viewModel.copySelectedAndClose(clips: filteredClips)
                             },
                             onDelete: {
                                 viewModel.selectOnly(index: index, in: filteredClips)

@@ -10,6 +10,12 @@ enum ClipAddResult: Equatable {
     case deduplicated(existingID: UUID)
 }
 
+/// One undoable delete batch (index entries + trashed vault files).
+struct ClipDeleteUndoRecord {
+    let clips: [Clip]
+    let trashedItems: [TrashedVaultItem]
+}
+
 /// Describes a recoverable failure loading `clips.json`.
 struct ClipIndexRecoveryOffer: Equatable {
     let preservedCorruptURL: URL
@@ -31,6 +37,7 @@ final class ClipStore: ObservableObject {
     private(set) var pendingRecovery: ClipIndexRecoveryOffer?
 
     private let indexFile: ClipIndexFile
+    private var fileURL: URL { indexFile.fileURL }
     private let syncSettings = SyncSettings.shared
     private let retentionSettings = RetentionSettings.shared
     private var isApplyingRemoteChanges = false
@@ -61,7 +68,7 @@ final class ClipStore: ObservableObject {
 
     private func clearPreviews() {
         Task { @MainActor in
-            MarkdownPreviewStore.shared.clear()
+            clearPreviews()
         }
     }
 
@@ -110,16 +117,20 @@ final class ClipStore: ObservableObject {
         return clips.firstIndex(where: { $0.text == text })
     }
 
-    func remove(ids: Set<UUID>) {
-        guard !ids.isEmpty else { return }
-        let paths = clips.filter { ids.contains($0.id) }.compactMap(\.markdownPath)
-        let previousCount = clips.count
+    @discardableResult
+    func remove(ids: Set<UUID>) -> Int {
+        guard !ids.isEmpty else { return 0 }
+        let removedClips = clips.filter { ids.contains($0.id) }
+        guard !removedClips.isEmpty else { return 0 }
+
+        let paths = removedClips.compactMap(\.markdownPath)
+        let trashedItems = VaultFileManager.trashAndRecord(markdownPaths: paths)
+
         clips.removeAll { ids.contains($0.id) }
-        guard clips.count < previousCount else { return }
         SystemSounds.playTrash()
         save()
         ClipSpotlightIndexer.delete(ids: ids)
-        MarkdownPreviewStore.shared.invalidate(ids: ids)
+        invalidatePreviews(ids: ids)
         pushDeleteUndo(ClipDeleteUndoRecord(clips: removedClips, trashedItems: trashedItems))
         pushToCloudIfNeeded(delete: ids)
         NotificationCenter.default.post(name: .clipsDidChange, object: nil)
@@ -142,8 +153,7 @@ final class ClipStore: ObservableObject {
         save()
 
         for clip in record.clips {
-            MarkdownPreviewStore.shared.invalidate(ids: [clip.id])
-            MarkdownPreviewStore.shared.loadIfNeeded(for: clip)
+            reloadPreview(for: clip)
         }
 
         pushToCloudIfNeeded(save: record.clips)
@@ -389,7 +399,7 @@ final class ClipStore: ObservableObject {
         clips = restored
         pendingRecovery = nil
         save()
-        MarkdownPreviewStore.shared.clear()
+        clearPreviews()
         NotificationCenter.default.post(name: .clipsDidChange, object: nil)
         return true
     }
@@ -402,7 +412,7 @@ final class ClipStore: ObservableObject {
         pendingRecovery = nil
         normalizeMarkdownPathsToRelativeIfNeeded()
         save()
-        MarkdownPreviewStore.shared.clear()
+        clearPreviews()
         NotificationCenter.default.post(name: .clipsDidChange, object: nil)
         return clips.count
     }
@@ -462,14 +472,32 @@ final class ClipStore: ObservableObject {
     }
 
     @discardableResult
-    private func save() -> Bool {
-        do {
-            try indexFile.save(clips)
-            return true
-        } catch {
-            ErrorReporter.report(.indexSaveFailed(error))
-            return false
+    private func applyRetentionInPlace(pushDeletesToCloud: Bool) -> Bool {
+        let before = clips
+        let after = ClipIndexIO.applyingRetention(
+            before,
+            maxCount: retentionSettings.maxClipCount,
+            maxAgeDays: retentionSettings.maxAgeDays
+        )
+        guard after.count < before.count else { return false }
+
+        let keptIDs = Set(after.map(\.id))
+        let removed = before.filter { !keptIDs.contains($0.id) }
+        clips = after
+
+        let removedIDs = Set(removed.map(\.id))
+        let paths = removed.compactMap(\.markdownPath)
+        invalidatePreviews(ids: removedIDs)
+        VaultFileManager.trashInBackground(markdownPaths: paths)
+        if pushDeletesToCloud {
+            pushToCloudIfNeeded(delete: removedIDs)
         }
+        return true
+    }
+
+    @discardableResult
+    private func save() -> Bool {
+        scheduleSave()
         return true
     }
 
@@ -496,8 +524,7 @@ final class ClipStore: ObservableObject {
 
     private func persist(_ clipsToWrite: [Clip]) {
         do {
-            let data = try ClipCodec.encode(clipsToWrite)
-            try ClipIndexIO.writeAtomically(data, to: fileURL)
+            try indexFile.save(clipsToWrite)
         } catch {
             DispatchQueue.main.async {
                 ErrorReporter.report(.indexSaveFailed(error))
