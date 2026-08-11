@@ -7,6 +7,8 @@ struct SettingsView: View {
     @ObservedObject private var settings = ShiftFilterSettings.shared
     @ObservedObject private var shortcutSettings = ShortcutSettings.shared
     @ObservedObject private var exportSettings = ExportSettings.shared
+    @ObservedObject private var launchAtLogin = LaunchAtLoginController.shared
+    @Environment(\.appearsActive) private var appearsActive
     @State private var selectedExcludedIDs = Set<String>()
     @State private var holdDurationText = ""
     @State private var doubleTapWindowText = ""
@@ -15,6 +17,7 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            generalSection
             shortcutsSection
             doubleTapSection
             mouseSection
@@ -25,20 +28,61 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .padding(12)
-        .frame(width: 480, height: 680)
+        .frame(width: 480, height: 760)
         .onAppear {
             holdDurationText = "\(settings.maxHoldDurationMs)"
             doubleTapWindowText = "\(settings.doubleTapWindowMs)"
+            launchAtLogin.refresh()
         }
         .onDisappear {
             commitHoldDurationText()
             commitDoubleTapWindowText()
+        }
+        .onChange(of: appearsActive) { _, active in
+            if active {
+                launchAtLogin.refresh()
+            }
         }
         .onChange(of: settings.doubleShiftEnabled) { _, _ in
             NotificationCenter.default.post(name: .zincShiftFilterSettingsDidChange, object: nil)
         }
         .onChange(of: settings.triggerKey) { _, _ in
             NotificationCenter.default.post(name: .zincShiftFilterSettingsDidChange, object: nil)
+        }
+    }
+
+    private var generalSection: some View {
+        Section {
+            Toggle(
+                "Launch at login",
+                isOn: Binding(
+                    get: { launchAtLogin.isEnabled },
+                    set: { launchAtLogin.setEnabled($0) }
+                )
+            )
+            Text("Starts Zinc automatically when you log in to macOS so double-tap capture is always available.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if launchAtLogin.requiresApproval {
+                Text("Registered, but macOS still needs approval in Login Items.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Open Login Items…") {
+                    launchAtLogin.openLoginItemsSettings()
+                }
+            }
+
+            if let message = launchAtLogin.lastErrorMessage {
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        } header: {
+            Text("General")
         }
     }
 
@@ -363,7 +407,7 @@ final class SettingsWindowController: NSWindowController {
 
     private init() {
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 480, height: 680),
+            contentRect: NSRect(x: 0, y: 0, width: 480, height: 760),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
