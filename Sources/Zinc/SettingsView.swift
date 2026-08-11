@@ -2,6 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 import SwiftUI
 import UniformTypeIdentifiers
+import ZincCore
 
 struct SettingsView: View {
     @ObservedObject private var settings = ShiftFilterSettings.shared
@@ -12,8 +13,12 @@ struct SettingsView: View {
     @State private var selectedExcludedIDs = Set<String>()
     @State private var holdDurationText = ""
     @State private var doubleTapWindowText = ""
+    @State private var maxClipCountText = ""
+    @State private var maxAgeDaysText = ""
     @FocusState private var holdDurationFocused: Bool
     @FocusState private var doubleTapWindowFocused: Bool
+    @FocusState private var maxClipCountFocused: Bool
+    @FocusState private var maxAgeDaysFocused: Bool
 
     var body: some View {
         Form {
@@ -39,6 +44,8 @@ struct SettingsView: View {
         .onDisappear {
             commitHoldDurationText()
             commitDoubleTapWindowText()
+            commitMaxClipCountText()
+            commitMaxAgeDaysText()
         }
         .onChange(of: appearsActive) { _, active in
             if active {
@@ -366,6 +373,32 @@ struct SettingsView: View {
         }
         settings.doubleTapWindowMs = value
         doubleTapWindowText = "\(settings.doubleTapWindowMs)"
+    }
+
+    private func commitMaxClipCountText() {
+        guard let value = Int(maxClipCountText) else {
+            maxClipCountText = "\(retentionSettings.maxClipCount)"
+            return
+        }
+        let previous = retentionSettings.maxClipCount
+        retentionSettings.maxClipCount = value
+        maxClipCountText = "\(retentionSettings.maxClipCount)"
+        if retentionSettings.maxClipCount != previous {
+            ClipStore.shared.applyRetentionPolicyFromSettings()
+        }
+    }
+
+    private func commitMaxAgeDaysText() {
+        guard let value = Int(maxAgeDaysText) else {
+            maxAgeDaysText = "\(retentionSettings.maxAgeDays)"
+            return
+        }
+        let previous = retentionSettings.maxAgeDays
+        retentionSettings.maxAgeDays = value
+        maxAgeDaysText = "\(retentionSettings.maxAgeDays)"
+        if retentionSettings.maxAgeDays != previous {
+            ClipStore.shared.applyRetentionPolicyFromSettings()
+        }
     }
 
     private func addApplication() {
