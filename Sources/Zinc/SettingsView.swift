@@ -595,18 +595,20 @@ private final class HotkeyRecorderModel: ObservableObject {
 
 final class SettingsWindowController: NSWindowController {
     static let shared = SettingsWindowController()
+    private var didCenterOnce = false
 
     private init() {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 480, height: 760),
-            styleMask: [.titled, .closable, .miniaturizable],
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
         )
         window.title = "Zinc Settings"
         window.isReleasedWhenClosed = false
+        window.minSize = NSSize(width: 420, height: 480)
+        window.setFrameAutosaveName("ZincSettings")
         window.contentView = NSHostingView(rootView: SettingsView())
-        window.center()
         super.init(window: window)
     }
 
@@ -617,8 +619,12 @@ final class SettingsWindowController: NSWindowController {
 
     func showSettings() {
         NSApp.activate(ignoringOtherApps: true)
-        window?.makeKeyAndOrderFront(nil)
-        window?.center()
+        guard let window else { return }
+        if !didCenterOnce, !window.setFrameUsingName("ZincSettings") {
+            window.center()
+        }
+        didCenterOnce = true
+        window.makeKeyAndOrderFront(nil)
     }
 }
 

@@ -460,15 +460,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func keyEquivalentCharacter(for keyCode: UInt32) -> String {
-        switch Int(keyCode) {
-        case kVK_ANSI_A ... kVK_ANSI_Z:
-            let scalar = UnicodeScalar(Int(keyCode) - Int(kVK_ANSI_A) + Int(UnicodeScalar("a").value))!
-            return String(Character(scalar))
-        case kVK_ANSI_0 ... kVK_ANSI_9:
-            return String(Int(keyCode) - kVK_ANSI_0)
-        default:
-            return ""
-        }
+        HotKeyCombination.keyEquivalentCharacter(for: keyCode)
     }
 
     private func updateStatusItemAppearance() {
