@@ -62,7 +62,7 @@ The first time you save a selection from Safari, Chrome, Arc, or Edge, macOS wil
 | Navigate list | ↑ / ↓ |
 | Toggle selection | Space |
 | Copy | Return or Cmd+C |
-| Delete | Delete |
+| Delete | Cmd+Delete |
 | Close panel | Esc |
 
 ## Menu Bar

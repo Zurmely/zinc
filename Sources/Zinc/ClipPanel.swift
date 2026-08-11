@@ -176,69 +176,50 @@ final class ClipPanelViewModel: ObservableObject {
     /// Returns true if the event was handled (and should be swallowed).
     func handleKeyEvent(_ event: NSEvent) -> Bool {
         let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-
-        // Cmd+Q — quit.
-        if mods.contains(.command), event.charactersIgnoringModifiers == "q" {
-            NSApp.terminate(nil)
-            return true
-        }
-
-        // Esc — collapse expanded detail first, then close panel.
-        if event.keyCode == 53 {
-            if isDetailExpanded {
-                isDetailExpanded = false
-                return true
-            }
-            onClose?()
-            return true
+        guard let action = ClipPanelKeyPolicy.action(
+            keyCode: event.keyCode,
+            charactersIgnoringModifiers: event.charactersIgnoringModifiers,
+            command: mods.contains(.command),
+            shift: mods.contains(.shift),
+            hasActiveTextSelection: hasActiveTextSelection,
+            searchTextIsEmpty: searchText.isEmpty
+        ) else {
+            return false
         }
 
         let store = ClipStore.shared
         let clips = filteredClips(from: store.clips)
 
-        // Tab — toggle expanded detail view.
-        if event.keyCode == 48, !mods.contains(.shift) {
+        switch action {
+        case .quit:
+            NSApp.terminate(nil)
+            return true
+        case .escape:
+            if isDetailExpanded {
+                isDetailExpanded = false
+            } else {
+                onClose?()
+            }
+            return true
+        case .toggleDetail:
             if !clips.isEmpty {
                 isDetailExpanded.toggle()
             }
             return true
-        }
-
-        switch event.keyCode {
-        case 125: // Down
-            moveFocus(by: 1, in: clips, extending: mods.contains(.shift))
+        case .moveFocus(let delta, let extending):
+            moveFocus(by: delta, in: clips, extending: extending)
             return true
-        case 126: // Up
-            moveFocus(by: -1, in: clips, extending: mods.contains(.shift))
-            return true
-        case 36, 76: // Return
+        case .copy:
             copySelectedAndClose(from: store, clips: clips)
             return true
-        case 51, 117: // Delete / Forward Delete
-            // macOS convention: Cmd+Delete removes items. Plain Delete edits search.
-            if mods.contains(.command) {
-                deleteSelected(from: store, clips: clips)
-                return true
-            }
-            return false
-        case 8: // C
-            if mods.contains(.command) {
-                // Let the system copy a partial text selection (detail preview / search field).
-                if hasActiveTextSelection {
-                    return false
-                }
-                copySelectedAndClose(from: store, clips: clips)
-                return true
-            }
-            return false
-        case 49: // Space — toggle multi-select on focused row when not typing a query space meaningfully
-            // Allow Space to toggle selection when search is empty (Spotlight/Finder-like).
-            if searchText.isEmpty, let clip = clipAtFocusedIndex(in: clips) {
+        case .delete:
+            deleteSelected(from: store, clips: clips)
+            return true
+        case .toggleMultiSelect:
+            if let clip = clipAtFocusedIndex(in: clips) {
                 toggleSelection(clip.id)
                 return true
             }
-            return false
-        default:
             return false
         }
     }
