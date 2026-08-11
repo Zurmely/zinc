@@ -281,14 +281,18 @@ private final class HUDChrome {
             NSRect(x: screenFrame.midX - width / 2, y: y, width: width, height: height)
         }
 
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+
         window.setFrame(framed(compactWidth), display: true)
-        window.alphaValue = 0
+        window.alphaValue = reduceMotion ? 1 : 0
         window.orderFrontRegardless()
 
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.28
-            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            window.animator().alphaValue = 1
+        if !reduceMotion {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.28
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                window.animator().alphaValue = 1
+            }
         }
 
         if playSound {
@@ -298,30 +302,46 @@ private final class HUDChrome {
         onInstallClickMonitor()
 
         if shouldExpand {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { [weak self] in
-                guard let self, self.window.isVisible else { return }
+            if reduceMotion {
+                separator.isHidden = false
+                previewLabel.isHidden = false
+                stack.spacing = stackSpacing
+                separatorWidthConstraint.constant = separatorWidth
+                previewWidthConstraint.constant = previewWidth
+                contentWidthConstraint.constant = expandedWidth
+                separator.alphaValue = 1
+                previewLabel.alphaValue = 1
+                window.setFrame(framed(expandedWidth), display: true)
+            } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { [weak self] in
+                    guard let self, self.window.isVisible else { return }
 
-                self.separator.isHidden = false
-                self.previewLabel.isHidden = false
+                    self.separator.isHidden = false
+                    self.previewLabel.isHidden = false
 
-                NSAnimationContext.runAnimationGroup { context in
-                    context.duration = 0.48
-                    context.allowsImplicitAnimation = true
-                    context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                    self.stack.animator().spacing = self.stackSpacing
-                    self.separatorWidthConstraint.animator().constant = separatorWidth
-                    self.previewWidthConstraint.animator().constant = previewWidth
-                    self.contentWidthConstraint.animator().constant = expandedWidth
-                    self.separator.animator().alphaValue = 1
-                    self.previewLabel.animator().alphaValue = 1
-                    self.window.animator().setFrame(framed(expandedWidth), display: true)
+                    NSAnimationContext.runAnimationGroup { context in
+                        context.duration = 0.48
+                        context.allowsImplicitAnimation = true
+                        context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                        self.stack.animator().spacing = self.stackSpacing
+                        self.separatorWidthConstraint.animator().constant = separatorWidth
+                        self.previewWidthConstraint.animator().constant = previewWidth
+                        self.contentWidthConstraint.animator().constant = expandedWidth
+                        self.separator.animator().alphaValue = 1
+                        self.previewLabel.animator().alphaValue = 1
+                        self.window.animator().setFrame(framed(expandedWidth), display: true)
+                    }
                 }
             }
         }
 
-        let hold: TimeInterval = shouldExpand ? 2.4 : 1.5
+        let hold: TimeInterval = shouldExpand ? (reduceMotion ? 1.8 : 2.4) : 1.5
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.window.isVisible else { return }
+            if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                self.window.orderOut(nil)
+                return
+            }
             NSAnimationContext.runAnimationGroup({ context in
                 context.duration = 0.28
                 context.timingFunction = CAMediaTimingFunction(name: .easeIn)
