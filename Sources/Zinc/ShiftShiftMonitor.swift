@@ -251,13 +251,13 @@ final class ShiftShiftMonitor {
                         switch result {
                         case .success:
                             guard indexSaved else { return }
-                            SaveHUD.show(text: clip.preview, source: clip.contextLabel, clipID: clip.id)
+                            SaveHUD.show(text: clip.preview, clipID: clip.id)
                         case .failure(let error):
                             ErrorReporter.report(error)
                         }
                     }
                 case .deduplicated(let existingID):
-                    SaveHUD.showAlreadySaved(text: clip.preview, source: clip.contextLabel, clipID: existingID)
+                    SaveHUD.showAlreadySaved(text: clip.preview, clipID: existingID)
                 }
                 self.onDoubleShift?()
             }

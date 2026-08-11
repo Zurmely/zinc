@@ -5,6 +5,8 @@ import ZincCore
 final class ClipPanelController: NSWindowController, NSWindowDelegate {
     static let shared = ClipPanelController()
 
+    private static let panelSize = NSSize(width: 900, height: 560)
+
     private var previousApp: NSRunningApplication?
     private var localKeyMonitor: Any?
     private var hostingView: NSHostingView<ClipListView>?
@@ -13,7 +15,7 @@ final class ClipPanelController: NSWindowController, NSWindowDelegate {
 
     private init() {
         let panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 900, height: 560),
+            contentRect: NSRect(origin: .zero, size: Self.panelSize),
             styleMask: [.titled, .fullSizeContentView, .closable],
             backing: .buffered,
             defer: false
@@ -43,7 +45,7 @@ final class ClipPanelController: NSWindowController, NSWindowDelegate {
         }
 
         let hosting = NSHostingView(rootView: ClipListView(viewModel: viewModel))
-        hosting.frame = NSRect(x: 0, y: 0, width: 900, height: 560)
+        hosting.frame = NSRect(origin: .zero, size: Self.panelSize)
         hosting.autoresizingMask = [.width, .height]
         panel.contentView = hosting
         hostingView = hosting
@@ -212,7 +214,7 @@ final class ClipPanelViewModel: ObservableObject {
             moveFocus(by: -1, in: clips, extending: mods.contains(.shift))
             return true
         case 36, 76: // Return
-            copySelectedAndClose(from: store, clips: clips)
+            copySelectedAndClose(clips: clips)
             return true
         case 51, 117: // Delete / Forward Delete
             // macOS convention: Cmd+Delete removes items. Plain Delete edits search.
@@ -227,7 +229,7 @@ final class ClipPanelViewModel: ObservableObject {
                 if hasActiveTextSelection {
                     return false
                 }
-                copySelectedAndClose(from: store, clips: clips)
+                copySelectedAndClose(clips: clips)
                 return true
             }
             return false
@@ -312,7 +314,7 @@ final class ClipPanelViewModel: ObservableObject {
         selectedIDs = Set(clips[lo...hi].map(\.id))
     }
 
-    func copySelectedAndClose(from store: ClipStore, clips: [Clip]) {
+    func copySelectedAndClose(clips: [Clip]) {
         let ids: [UUID]
         if !selectedIDs.isEmpty {
             ids = clips.filter { selectedIDs.contains($0.id) }.map(\.id)

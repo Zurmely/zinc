@@ -5,7 +5,7 @@ enum SaveHUD {
     private static var dismissWorkItem: DispatchWorkItem?
     private static var clickMonitor: Any?
 
-    static func show(text: String, source _: String, clipID: UUID? = nil) {
+    static func show(text: String, clipID: UUID? = nil) {
         present(
             title: "Saved to Zinc",
             preview: collapsedPreview(text),
@@ -16,7 +16,7 @@ enum SaveHUD {
         )
     }
 
-    static func showAlreadySaved(text: String, source _: String, clipID: UUID? = nil) {
+    static func showAlreadySaved(text: String, clipID: UUID? = nil) {
         present(
             title: "Already saved",
             preview: collapsedPreview(text),

@@ -68,9 +68,9 @@ final class ClipStore: ObservableObject {
     func remove(ids: Set<UUID>) {
         guard !ids.isEmpty else { return }
         let paths = clips.filter { ids.contains($0.id) }.compactMap(\.markdownPath)
-        let removed = clips.count
+        let previousCount = clips.count
         clips.removeAll { ids.contains($0.id) }
-        guard clips.count < removed else { return }
+        guard clips.count < previousCount else { return }
         SystemSounds.playTrash()
         save()
         MarkdownPreviewStore.shared.invalidate(ids: ids)
