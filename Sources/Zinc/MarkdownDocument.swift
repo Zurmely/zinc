@@ -1,4 +1,5 @@
 import Foundation
+import ZincCore
 
 struct MarkdownDocument {
     enum Block: Equatable {
@@ -57,6 +58,15 @@ struct MarkdownDocument {
         return nil
     }
 
+    /// Reconstructs a `Clip` from YAML front matter (`id`, `app`, `bundle`, `url`, `title`, `saved`).
+    /// Returns `nil` when `id` is missing or invalid.
+    func makeClip(markdownPath: String, bodyText: String) -> Clip? {
+        VaultReindexer.clip(
+            fromMarkdown: Self.rebuildFileContents(frontMatter: frontMatter, body: bodyText),
+            markdownPath: markdownPath
+        )
+    }
+
     static func parse(fileContents: String) -> MarkdownDocument {
         let (frontMatter, body) = splitFrontMatter(fileContents)
         let blocks = parseBody(body)
@@ -65,6 +75,23 @@ struct MarkdownDocument {
 
     static func fallback(from text: String) -> MarkdownDocument {
         MarkdownDocument(frontMatter: [:], blocks: [.paragraph(text)])
+    }
+
+    private static func rebuildFileContents(frontMatter: [String: String], body: String) -> String {
+        guard !frontMatter.isEmpty else { return body }
+        var lines = ["---"]
+        // Prefer a stable key order for reconstruction.
+        for key in ["id", "app", "bundle", "url", "title", "saved"] {
+            if let value = frontMatter[key] {
+                lines.append("\(key): \(value)")
+            }
+        }
+        for (key, value) in frontMatter.sorted(by: { $0.key < $1.key })
+            where !["id", "app", "bundle", "url", "title", "saved"].contains(key) {
+            lines.append("\(key): \(value)")
+        }
+        lines.append("---")
+        return lines.joined(separator: "\n") + "\n\n" + body
     }
 
     private static func splitFrontMatter(_ contents: String) -> ([String: String], String) {

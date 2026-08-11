@@ -10,6 +10,11 @@ enum ClipAddResult: Equatable {
     case deduplicated(existingID: UUID)
 }
 
+/// Offer shown when `clips.json` could not be decoded at launch.
+struct ClipIndexRecoveryOffer: Equatable {
+    let message: String
+}
+
 final class ClipStore: ObservableObject {
     static let shared = ClipStore()
 
@@ -19,7 +24,10 @@ final class ClipStore: ObservableObject {
 
     @Published private(set) var clips: [Clip] = []
 
-    private let fileURL: URL
+    /// Set when the index file exists but cannot be decoded; cleared after recovery or dismiss.
+    private(set) var pendingRecovery: ClipIndexRecoveryOffer?
+
+    let indexFileURL: URL
     private let syncSettings = SyncSettings.shared
     private var isApplyingRemoteChanges = false
 
@@ -27,7 +35,7 @@ final class ClipStore: ObservableObject {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         let zincDir = appSupport.appendingPathComponent("Zinc", isDirectory: true)
         try? FileManager.default.createDirectory(at: zincDir, withIntermediateDirectories: true)
-        fileURL = zincDir.appendingPathComponent("clips.json")
+        indexFileURL = zincDir.appendingPathComponent("clips.json")
 
         load()
         normalizeMarkdownPathsToRelativeIfNeeded()
@@ -160,6 +168,50 @@ final class ClipStore: ObservableObject {
         }
     }
 
+    /// Rebuilds the index from Markdown files in the vault (merge by id).
+    @discardableResult
+    func reindexFromVault(vaultURL: URL = VaultSettings.vaultURL) -> Int {
+        let vaultClips = VaultReindexer.reindex(vaultURL: vaultURL)
+        clips = VaultReindexer.merge(existing: clips, fromVault: vaultClips)
+        pendingRecovery = nil
+        normalizeMarkdownPathsToRelativeIfNeeded()
+        save()
+        MarkdownPreviewStore.shared.clear()
+        NotificationCenter.default.post(name: .clipsDidChange, object: nil)
+        return clips.count
+    }
+
+    /// Clears the recovery offer without restoring — user chose to start empty.
+    func dismissRecoveryOffer() {
+        pendingRecovery = nil
+    }
+
+    /// Writes a zip of the vault plus `clips.json` to `destinationZIP`.
+    func exportArchive(to destinationZIP: URL) throws {
+        try VaultArchive.export(
+            indexURL: indexFileURL,
+            vaultURL: VaultSettings.vaultURL,
+            to: destinationZIP
+        )
+    }
+
+    /// Restores vault + index from a Zinc export archive and reloads the store.
+    @discardableResult
+    func importArchive(from zipURL: URL) throws -> Int {
+        let restored = try VaultArchive.importArchive(
+            from: zipURL,
+            indexURL: indexFileURL,
+            vaultURL: VaultSettings.vaultURL
+        )
+        clips = restored
+        pendingRecovery = nil
+        normalizeMarkdownPathsToRelativeIfNeeded()
+        save()
+        MarkdownPreviewStore.shared.clear()
+        NotificationCenter.default.post(name: .clipsDidChange, object: nil)
+        return clips.count
+    }
+
     /// Converts absolute paths under the current vault into portable relative paths.
     private func normalizeMarkdownPathsToRelativeIfNeeded() {
         var changed = false
@@ -238,13 +290,16 @@ final class ClipStore: ObservableObject {
     }
 
     private func load() {
-        guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
+        guard FileManager.default.fileExists(atPath: indexFileURL.path) else { return }
         do {
-            let data = try Data(contentsOf: fileURL)
+            let data = try Data(contentsOf: indexFileURL)
             clips = try ClipCodec.decode(data)
         } catch {
             ErrorReporter.report(.indexLoadFailed(error), presentHUD: false)
             clips = []
+            pendingRecovery = ClipIndexRecoveryOffer(
+                message: error.localizedDescription
+            )
         }
     }
 
@@ -252,12 +307,12 @@ final class ClipStore: ObservableObject {
     private func save() -> Bool {
         do {
             let data = try ClipCodec.encode(clips)
-            let tempURL = fileURL.appendingPathExtension("tmp")
+            let tempURL = indexFileURL.appendingPathExtension("tmp")
             try data.write(to: tempURL, options: .atomic)
-            if FileManager.default.fileExists(atPath: fileURL.path) {
-                try FileManager.default.removeItem(at: fileURL)
+            if FileManager.default.fileExists(atPath: indexFileURL.path) {
+                try FileManager.default.removeItem(at: indexFileURL)
             }
-            try FileManager.default.moveItem(at: tempURL, to: fileURL)
+            try FileManager.default.moveItem(at: tempURL, to: indexFileURL)
             return true
         } catch {
             ErrorReporter.report(.indexSaveFailed(error))

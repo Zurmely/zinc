@@ -9,6 +9,7 @@ enum ZincError: Error, LocalizedError, Equatable {
     case indexSaveFailed(message: String)
     case indexLoadFailed(message: String)
     case trashFailed(path: String, message: String)
+    case archiveFailed(message: String)
 
     enum RecoveryAction: Equatable {
         case chooseVaultFolder
@@ -33,6 +34,8 @@ enum ZincError: Error, LocalizedError, Equatable {
             return "Failed to load clip index: \(message)"
         case .trashFailed(let path, let message):
             return "Failed to trash \(path): \(message)"
+        case .archiveFailed(let message):
+            return "Archive failed: \(message)"
         }
     }
 
@@ -49,6 +52,8 @@ enum ZincError: Error, LocalizedError, Equatable {
             return "Couldn't load clips"
         case .trashFailed:
             return "Couldn't move to Trash"
+        case .archiveFailed:
+            return "Couldn't complete archive"
         }
     }
 
@@ -70,7 +75,7 @@ enum ZincError: Error, LocalizedError, Equatable {
             return .chooseVaultFolder
         case .indexSaveFailed, .indexLoadFailed:
             return .openSettings
-        case .trashFailed:
+        case .trashFailed, .archiveFailed:
             return .chooseVaultFolder
         }
     }

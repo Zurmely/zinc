@@ -21,11 +21,12 @@ struct SettingsView: View {
             holdDurationSection
             excludedAppsSection
             exportSection
+            vaultSection
             debugSection
         }
         .formStyle(.grouped)
         .padding(12)
-        .frame(width: 480, height: 680)
+        .frame(width: 480, height: 760)
         .onAppear {
             holdDurationText = "\(settings.maxHoldDurationMs)"
             doubleTapWindowText = "\(settings.doubleTapWindowMs)"
@@ -240,6 +241,32 @@ struct SettingsView: View {
         }
     }
 
+    private var vaultSection: some View {
+        Section {
+            Button("Reindex from Vault…") {
+                NotificationCenter.default.post(name: .zincReindexFromVault, object: nil)
+            }
+            Button("Export Archive…") {
+                NotificationCenter.default.post(name: .zincExportArchive, object: nil)
+            }
+            Button("Import Archive…") {
+                NotificationCenter.default.post(name: .zincImportArchive, object: nil)
+            }
+
+            Text("Reindex rebuilds clips.json from Markdown front matter (merge by id). Export packs the vault plus index; import restores both.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Text("Zinc does not watch the vault for external edits (for example in Obsidian). After changing Markdown files outside Zinc, use Reindex from Vault to refresh the panel.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        } header: {
+            Text("Vault & Index")
+        }
+    }
+
     private var debugSection: some View {
         Section {
             Toggle("Write debug log to disk", isOn: Binding(
@@ -363,7 +390,7 @@ final class SettingsWindowController: NSWindowController {
 
     private init() {
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 480, height: 680),
+            contentRect: NSRect(x: 0, y: 0, width: 480, height: 760),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
@@ -389,4 +416,7 @@ final class SettingsWindowController: NSWindowController {
 
 extension Notification.Name {
     static let zincShiftFilterSettingsDidChange = Notification.Name("ZincShiftFilterSettingsDidChange")
+    static let zincReindexFromVault = Notification.Name("ZincReindexFromVault")
+    static let zincExportArchive = Notification.Name("ZincExportArchive")
+    static let zincImportArchive = Notification.Name("ZincImportArchive")
 }

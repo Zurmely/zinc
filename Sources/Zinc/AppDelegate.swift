@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import UniformTypeIdentifiers
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
@@ -16,6 +17,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateStatusTooltip()
         // Ask for Accessibility after monitors are wired (alert is async, single dialog).
         Permissions.requestAccessibilityIfNeeded()
+        // Offer recovery if clips.json could not be decoded.
+        ClipIndexRecoveryAlert.presentIfNeeded()
     }
 
     /// Accessory apps need an explicit main menu for Cmd+Q to work.
@@ -84,6 +87,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         menu.addItem(withTitle: "Open Zinc Folder", action: #selector(openVaultFolder), keyEquivalent: "")
         menu.addItem(withTitle: "Choose Zinc Folder…", action: #selector(chooseVaultFolder), keyEquivalent: "")
+        menu.addItem(withTitle: "Reindex from Vault…", action: #selector(reindexFromVault), keyEquivalent: "")
+        menu.addItem(withTitle: "Export Archive…", action: #selector(exportArchive), keyEquivalent: "")
+        menu.addItem(withTitle: "Import Archive…", action: #selector(importArchive), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Clear All Clips", action: #selector(clearClips), keyEquivalent: "")
         menu.addItem(withTitle: "Open Accessibility Settings", action: #selector(openAccessibility), keyEquivalent: "")
@@ -158,6 +164,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ) { [weak self] _ in
             self?.showSettings()
         }
+
+        NotificationCenter.default.addObserver(
+            forName: .zincReindexFromVault,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.reindexFromVault()
+        }
+
+        NotificationCenter.default.addObserver(
+            forName: .zincExportArchive,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.exportArchive()
+        }
+
+        NotificationCenter.default.addObserver(
+            forName: .zincImportArchive,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.importArchive()
+        }
     }
 
     @objc private func showPanel() {
@@ -215,6 +245,86 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             openVaultFolder()
         default:
             break
+        }
+    }
+
+    @objc private func reindexFromVault() {
+        let alert = NSAlert()
+        alert.messageText = "Reindex from Vault?"
+        alert.informativeText = "Zinc will scan your Markdown vault and rebuild the clip index from front matter. Existing index entries are kept when they share an id with a vault file."
+        alert.alertStyle = .informational
+        alert.addButton(withTitle: "Reindex")
+        alert.addButton(withTitle: "Cancel")
+
+        if alert.runModal() == .alertFirstButtonReturn {
+            let count = ClipStore.shared.reindexFromVault()
+            updateStatusTooltip()
+            let done = NSAlert()
+            done.messageText = count == 1 ? "1 clip indexed" : "\(count) clips indexed"
+            done.informativeText = "Clip history was rebuilt from Markdown files in your Zinc folder."
+            done.alertStyle = .informational
+            done.addButton(withTitle: "OK")
+            done.runModal()
+        }
+    }
+
+    @objc private func exportArchive() {
+        _ = VaultSettings.ensureVaultExists(reportFailure: true)
+
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.zip]
+        panel.canCreateDirectories = true
+        panel.nameFieldStringValue = "Zinc-Export.zip"
+        panel.message = "Export your Markdown vault and clip index as a zip archive."
+        panel.prompt = "Export"
+
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        do {
+            try ClipStore.shared.exportArchive(to: url)
+            let done = NSAlert()
+            done.messageText = "Export Complete"
+            done.informativeText = "Saved archive to \(url.lastPathComponent)."
+            done.alertStyle = .informational
+            done.addButton(withTitle: "OK")
+            done.runModal()
+        } catch {
+            let zincError = (error as? ZincError) ?? .archiveFailed(message: error.localizedDescription)
+            ErrorReporter.report(zincError)
+        }
+    }
+
+    @objc private func importArchive() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.zip]
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.message = "Choose a Zinc export archive to restore."
+        panel.prompt = "Import"
+
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        let confirm = NSAlert()
+        confirm.messageText = "Import archive?"
+        confirm.informativeText = "This replaces your current clip index and vault contents with the archive. Existing vault files not in the archive will be removed."
+        confirm.alertStyle = .warning
+        confirm.addButton(withTitle: "Import")
+        confirm.addButton(withTitle: "Cancel")
+        guard confirm.runModal() == .alertFirstButtonReturn else { return }
+
+        do {
+            let count = try ClipStore.shared.importArchive(from: url)
+            updateStatusTooltip()
+            let done = NSAlert()
+            done.messageText = "Import Complete"
+            done.informativeText = count == 1 ? "Restored 1 clip." : "Restored \(count) clips."
+            done.alertStyle = .informational
+            done.addButton(withTitle: "OK")
+            done.runModal()
+        } catch {
+            let zincError = (error as? ZincError) ?? .archiveFailed(message: error.localizedDescription)
+            ErrorReporter.report(zincError)
         }
     }
 
