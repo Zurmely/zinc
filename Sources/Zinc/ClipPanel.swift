@@ -206,10 +206,20 @@ final class ClipPanelViewModel: ObservableObject {
 
         switch event.keyCode {
         case 125: // Down
-            moveFocus(by: 1, in: clips, extending: mods.contains(.shift))
+            if mods.contains(.command) {
+                // Cmd+Down jumps to last row (Home/End-style edge jump).
+                moveFocus(to: clips.count - 1, in: clips, extending: mods.contains(.shift))
+            } else {
+                moveFocus(by: 1, in: clips, extending: mods.contains(.shift))
+            }
             return true
         case 126: // Up
-            moveFocus(by: -1, in: clips, extending: mods.contains(.shift))
+            if mods.contains(.command) {
+                // Cmd+Up jumps to first row.
+                moveFocus(to: 0, in: clips, extending: mods.contains(.shift))
+            } else {
+                moveFocus(by: -1, in: clips, extending: mods.contains(.shift))
+            }
             return true
         case 36, 76: // Return
             copySelectedAndClose(from: store, clips: clips)
@@ -260,7 +270,13 @@ final class ClipPanelViewModel: ObservableObject {
 
     func moveFocus(by delta: Int, in clips: [Clip], extending: Bool = false) {
         guard !clips.isEmpty else { return }
-        focusedIndex = (focusedIndex + delta + clips.count) % clips.count
+        moveFocus(to: focusedIndex + delta, in: clips, extending: extending)
+    }
+
+    func moveFocus(to index: Int, in clips: [Clip], extending: Bool = false) {
+        guard !clips.isEmpty else { return }
+        // Clamp — never wrap. Wrapping breaks Shift-range selection at the edges.
+        focusedIndex = min(max(index, 0), clips.count - 1)
 
         if extending {
             selectRange(from: selectionAnchorIndex, to: focusedIndex, in: clips)
