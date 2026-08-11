@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import CoreSpotlight
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
@@ -16,6 +17,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateStatusTooltip()
         // Ask for Accessibility after monitors are wired (alert is async, single dialog).
         Permissions.requestAccessibilityIfNeeded()
+        // Sync Spotlight with the on-disk index (skips password-manager / excluded sources).
+        ClipSpotlightIndexer.reindexAll(ClipStore.shared.clips)
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls {
+            handleDeepLink(url)
+        }
+    }
+
+    func application(
+        _ application: NSApplication,
+        continue userActivity: NSUserActivity,
+        restorationHandler: @escaping ([any NSUserActivityRestoring]) -> Void
+    ) -> Bool {
+        if userActivity.activityType == CSSearchableItemActionType,
+           let identifier = userActivity.userInfo?[CSSearchableItemActivityIdentifier] as? String,
+           let id = UUID(uuidString: identifier) {
+            openClip(id: id)
+            return true
+        }
+
+        if let url = userActivity.webpageURL ?? userActivity.referrerURL {
+            return handleDeepLink(url)
+        }
+
+        return false
+    }
+
+    @discardableResult
+    private func handleDeepLink(_ url: URL) -> Bool {
+        guard let link = ZincDeepLink.parse(url) else { return false }
+        switch link {
+        case .openClip(let id):
+            openClip(id: id)
+        }
+        return true
+    }
+
+    private func openClip(id: UUID) {
+        DispatchQueue.main.async {
+            ClipPanelController.shared.openPanel(selecting: id)
+        }
     }
 
     /// Accessory apps need an explicit main menu for Cmd+Q to work.

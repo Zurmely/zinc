@@ -44,6 +44,7 @@ final class ClipStore: ObservableObject {
             existing.modifiedAt = clip.savedAt
             clips.insert(existing, at: 0)
             save()
+            ClipSpotlightIndexer.index(existing)
             pushToCloudIfNeeded(save: [existing])
             NotificationCenter.default.post(name: .clipsDidChange, object: nil)
             return .deduplicated(existingID: existing.id)
@@ -51,6 +52,7 @@ final class ClipStore: ObservableObject {
 
         clips.insert(clip, at: 0)
         let indexSaved = save()
+        ClipSpotlightIndexer.index(clip)
         pushToCloudIfNeeded(save: [clip])
         NotificationCenter.default.post(name: .clipsDidChange, object: nil)
         return .added(indexSaved: indexSaved)
@@ -73,6 +75,7 @@ final class ClipStore: ObservableObject {
         guard clips.count < removed else { return }
         SystemSounds.playTrash()
         save()
+        ClipSpotlightIndexer.delete(ids: ids)
         MarkdownPreviewStore.shared.invalidate(ids: ids)
         VaultFileManager.trashInBackground(markdownPaths: paths)
         pushToCloudIfNeeded(delete: ids)
@@ -86,6 +89,7 @@ final class ClipStore: ObservableObject {
         clips.removeAll()
         SystemSounds.playTrash()
         save()
+        ClipSpotlightIndexer.deleteAll()
         MarkdownPreviewStore.shared.clear()
         VaultFileManager.trashInBackground(markdownPaths: paths)
         pushToCloudIfNeeded(delete: ids)
@@ -97,6 +101,7 @@ final class ClipStore: ObservableObject {
             guard let index = clips.firstIndex(where: { $0.id == id }) else { return }
             clips[index].markdownPath = path
             save()
+            ClipSpotlightIndexer.index(clips[index])
             // Export finishes after the clip is first shown as plain-text fallback —
             // invalidate and reload so the panel picks up the real markdown file.
             MarkdownPreviewStore.shared.invalidate(ids: [id])
@@ -218,6 +223,7 @@ final class ClipStore: ObservableObject {
 
         clips = byID.values.sorted { $0.savedAt > $1.savedAt }
         save()
+        ClipSpotlightIndexer.indexMany(upserts)
         NotificationCenter.default.post(name: .clipsDidChange, object: nil)
     }
 
@@ -232,6 +238,7 @@ final class ClipStore: ObservableObject {
         guard clips.count < before else { return }
 
         save()
+        ClipSpotlightIndexer.delete(ids: ids)
         MarkdownPreviewStore.shared.invalidate(ids: ids)
         VaultFileManager.trashInBackground(markdownPaths: paths)
         NotificationCenter.default.post(name: .clipsDidChange, object: nil)
