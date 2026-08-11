@@ -108,7 +108,7 @@ final class MarkdownExporter {
         }
     }
 
-    private func buildDocument(clip: Clip, body: String) -> String {
+    func buildDocument(clip: Clip, body: String) -> String {
         var frontMatter = [
             "---",
             "id: \(clip.id.uuidString)",
@@ -119,9 +119,9 @@ final class MarkdownExporter {
         if let pageURL = clip.pageURL, !pageURL.isEmpty {
             frontMatter.append("url: \(YamlEscape.escape(pageURL))")
         }
-        if let pageTitle = clip.pageTitle, !pageTitle.isEmpty {
-            frontMatter.append("title: \(YamlEscape.escape(pageTitle))")
-        }
+
+        let title = Self.deriveTitle(pageTitle: clip.pageTitle, body: body)
+        frontMatter.append("title: \(YamlEscape.escape(title))")
 
         let isoFormatter = ISO8601DateFormatter()
         isoFormatter.formatOptions = [.withInternetDateTime]
@@ -130,6 +130,29 @@ final class MarkdownExporter {
         frontMatter.append("---")
 
         return frontMatter.joined(separator: "\n") + "\n\n" + body.trimmingCharacters(in: .whitespacesAndNewlines) + "\n"
+    }
+
+    /// Prefer page title, then first markdown heading, then first non-empty content line.
+    static func deriveTitle(pageTitle: String?, body: String) -> String {
+        if let pageTitle, !pageTitle.isEmpty {
+            return pageTitle
+        }
+
+        for line in body.components(separatedBy: .newlines) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.isEmpty { continue }
+
+            if trimmed.hasPrefix("#") {
+                let text = trimmed.drop(while: { $0 == "#" || $0 == " " })
+                let heading = String(text).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !heading.isEmpty { return heading }
+                continue
+            }
+
+            return trimmed
+        }
+
+        return "Untitled"
     }
 
     internal func processImages(

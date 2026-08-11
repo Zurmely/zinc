@@ -1,4 +1,5 @@
 import Foundation
+import ZincCore
 
 struct MarkdownDocument {
     enum Block: Equatable {
@@ -80,7 +81,7 @@ struct MarkdownDocument {
             if let separator = line.firstIndex(of: ":") {
                 let key = String(line[..<separator]).trimmingCharacters(in: .whitespaces)
                 let value = String(line[line.index(after: separator)...]).trimmingCharacters(in: .whitespaces)
-                frontMatter[key] = value.trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+                frontMatter[key] = YamlEscape.unescape(value)
             }
             index += 1
         }

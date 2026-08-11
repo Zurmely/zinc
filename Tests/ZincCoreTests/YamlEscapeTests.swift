@@ -50,4 +50,49 @@ final class YamlEscapeTests: XCTestCase {
         XCTAssertFalse(line.contains("\n"), "front matter line must not contain raw newlines")
         XCTAssertTrue(escaped.hasPrefix("\"") && escaped.hasSuffix("\""))
     }
+
+    // MARK: - ZINC-021: escape/unescape round-trip
+
+    private let awkwardTitles: [(String, String)] = [
+        ("\"Hello,\" she said", "leading and trailing quote marks"),
+        ("say \"hello\"", "embedded quotes"),
+        ("\"quoted\"", "fully quoted phrase"),
+        ("ends with \"", "trailing quote"),
+        ("\" starts with", "leading quote"),
+        ("back\\slash", "backslash"),
+        ("line\nbreak", "newline"),
+        ("tab\there", "tab"),
+        ("colons: and # hashes", "colon and hash"),
+        ("  padded  ", "surrounding whitespace"),
+        ("", "empty"),
+        ("true", "boolean-looking"),
+        ("42", "numeric-looking"),
+        ("He said \\\"hi\\\"", "literal backslash-quote sequence"),
+    ]
+
+    func testUnescapeStripsOneEnclosingPairOnly() {
+        // YAML scalar for title `"Hello," she said` is `"\"Hello,\" she said"`
+        XCTAssertEqual(
+            YamlEscape.unescape("\"\\\"Hello,\\\" she said\""),
+            "\"Hello,\" she said"
+        )
+        // Extra outer quotes become part of the value after one pair is stripped
+        XCTAssertEqual(YamlEscape.unescape("\"\"quoted\"\""), "\"quoted\"")
+        XCTAssertEqual(YamlEscape.unescape("Safari"), "Safari")
+        XCTAssertEqual(YamlEscape.unescape("\"\""), "")
+    }
+
+    func testUnescapeRestoresEscapedQuotes() {
+        XCTAssertEqual(YamlEscape.unescape("\"say \\\"hello\\\"\""), "say \"hello\"")
+        XCTAssertEqual(YamlEscape.unescape("\"back\\\\slash\""), "back\\slash")
+        XCTAssertEqual(YamlEscape.unescape("\"line\\nbreak\""), "line\nbreak")
+    }
+
+    func testEscapeUnescapeRoundTripForAwkwardTitles() {
+        for (title, label) in awkwardTitles {
+            let escaped = YamlEscape.escape(title)
+            let restored = YamlEscape.unescape(escaped)
+            XCTAssertEqual(restored, title, label)
+        }
+    }
 }
