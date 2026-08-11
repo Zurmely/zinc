@@ -42,6 +42,22 @@ cp "$BIN" "$MACOS/Zinc"
 cp "$ROOT/Resources/Info.plist" "$CONTENTS/Info.plist"
 cp "$ROOT/Resources/MenubarIcon.svg" "$RESOURCES/MenubarIcon.svg"
 
+# Stamp marketing version from VERSION (single source); build number from CI.
+VERSION_FILE="$ROOT/VERSION"
+if [[ ! -f "$VERSION_FILE" ]]; then
+  echo "error: missing $VERSION_FILE" >&2
+  exit 1
+fi
+MARKETING_VERSION="$(tr -d '[:space:]' < "$VERSION_FILE")"
+if [[ -z "$MARKETING_VERSION" ]]; then
+  echo "error: $VERSION_FILE is empty" >&2
+  exit 1
+fi
+BUILD_NUMBER="${BUILD_NUMBER:-1}"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $MARKETING_VERSION" "$CONTENTS/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" "$CONTENTS/Info.plist"
+echo "Version: $MARKETING_VERSION ($BUILD_NUMBER)"
+
 ICON_SOURCE="$ROOT/Resources/zincIcon.icon"
 ICON_OUT=""
 if [[ -d "$ICON_SOURCE" ]]; then
