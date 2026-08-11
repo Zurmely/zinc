@@ -34,6 +34,25 @@ final class ClipStore: ObservableObject {
         configureSync()
     }
 
+    private func invalidatePreviews(ids: Set<UUID>) {
+        Task { @MainActor in
+            MarkdownPreviewStore.shared.invalidate(ids: ids)
+        }
+    }
+
+    private func clearPreviews() {
+        Task { @MainActor in
+            MarkdownPreviewStore.shared.clear()
+        }
+    }
+
+    private func reloadPreview(for clip: Clip) {
+        Task { @MainActor in
+            MarkdownPreviewStore.shared.invalidate(ids: [clip.id])
+            MarkdownPreviewStore.shared.loadIfNeeded(for: clip)
+        }
+    }
+
     /// Inserts a new clip, or bumps an existing duplicate to the top.
     /// Callers must skip vault export when the result is `.deduplicated`.
     @discardableResult
@@ -73,7 +92,7 @@ final class ClipStore: ObservableObject {
         guard clips.count < removed else { return }
         SystemSounds.playTrash()
         save()
-        MarkdownPreviewStore.shared.invalidate(ids: ids)
+        invalidatePreviews(ids: ids)
         VaultFileManager.trashInBackground(markdownPaths: paths)
         pushToCloudIfNeeded(delete: ids)
         NotificationCenter.default.post(name: .clipsDidChange, object: nil)
@@ -86,7 +105,7 @@ final class ClipStore: ObservableObject {
         clips.removeAll()
         SystemSounds.playTrash()
         save()
-        MarkdownPreviewStore.shared.clear()
+        clearPreviews()
         VaultFileManager.trashInBackground(markdownPaths: paths)
         pushToCloudIfNeeded(delete: ids)
         NotificationCenter.default.post(name: .clipsDidChange, object: nil)
@@ -99,8 +118,7 @@ final class ClipStore: ObservableObject {
             save()
             // Export finishes after the clip is first shown as plain-text fallback —
             // invalidate and reload so the panel picks up the real markdown file.
-            MarkdownPreviewStore.shared.invalidate(ids: [id])
-            MarkdownPreviewStore.shared.loadIfNeeded(for: clips[index])
+            reloadPreview(for: clips[index])
             NotificationCenter.default.post(name: .clipsDidChange, object: nil)
         }
 
@@ -149,7 +167,7 @@ final class ClipStore: ObservableObject {
 
             guard changed else { return }
             save()
-            MarkdownPreviewStore.shared.clear()
+            clearPreviews()
             NotificationCenter.default.post(name: .clipsDidChange, object: nil)
         }
 
@@ -232,7 +250,7 @@ final class ClipStore: ObservableObject {
         guard clips.count < before else { return }
 
         save()
-        MarkdownPreviewStore.shared.invalidate(ids: ids)
+        invalidatePreviews(ids: ids)
         VaultFileManager.trashInBackground(markdownPaths: paths)
         NotificationCenter.default.post(name: .clipsDidChange, object: nil)
     }

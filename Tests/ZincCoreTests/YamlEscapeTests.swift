@@ -50,4 +50,63 @@ final class YamlEscapeTests: XCTestCase {
         XCTAssertFalse(line.contains("\n"), "front matter line must not contain raw newlines")
         XCTAssertTrue(escaped.hasPrefix("\"") && escaped.hasSuffix("\""))
     }
+
+    func testEscapeRoundTripPreservesOriginalValues() {
+        let samples = cases.map(\.input) + [
+            "yes", "NO", "on", "Off",
+            "plain-with-dash-mid",
+            "unicode café 🎯",
+            "\u{0001}control",
+        ]
+        for sample in samples {
+            let escaped = YamlEscape.escape(sample)
+            let restored = Self.unescapeScalar(escaped)
+            XCTAssertEqual(restored, sample, "round-trip failed for \(sample.debugDescription) → \(escaped)")
+        }
+    }
+
+    /// Minimal YAML 1.2 double-quoted / plain scalar unescape for round-trip checks.
+    private static func unescapeScalar(_ escaped: String) -> String {
+        guard escaped.hasPrefix("\""), escaped.hasSuffix("\""), escaped.count >= 2 else {
+            return escaped
+        }
+        let inner = escaped.dropFirst().dropLast()
+        var result = ""
+        var index = inner.startIndex
+        while index < inner.endIndex {
+            let char = inner[index]
+            if char == "\\" {
+                let next = inner.index(after: index)
+                guard next < inner.endIndex else {
+                    result.append(char)
+                    break
+                }
+                switch inner[next] {
+                case "\\": result.append("\\")
+                case "\"": result.append("\"")
+                case "n": result.append("\n")
+                case "r": result.append("\r")
+                case "t": result.append("\t")
+                case "u":
+                    let hexStart = inner.index(after: next)
+                    let hexEnd = inner.index(hexStart, offsetBy: 4, limitedBy: inner.endIndex) ?? inner.endIndex
+                    let hex = String(inner[hexStart..<hexEnd])
+                    if hex.count == 4, let value = UInt32(hex, radix: 16),
+                       let scalar = UnicodeScalar(value) {
+                        result.append(Character(scalar))
+                        index = hexEnd
+                        continue
+                    }
+                    result.append(inner[next])
+                default:
+                    result.append(inner[next])
+                }
+                index = inner.index(after: next)
+            } else {
+                result.append(char)
+                index = inner.index(after: index)
+            }
+        }
+        return result
+    }
 }

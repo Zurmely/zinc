@@ -78,7 +78,7 @@ final class ClipPanelController: NSWindowController, NSWindowDelegate {
         }
 
         viewModel.prepareForDisplay()
-        let clips = viewModel.filteredClips(from: ClipStore.shared.clips)
+        let clips = viewModel.filteredClips
         if let clipID, let index = clips.firstIndex(where: { $0.id == clipID }) {
             viewModel.selectOnly(index: index, in: clips)
             viewModel.isDetailExpanded = true
@@ -145,8 +145,16 @@ final class ClipPanelController: NSWindowController, NSWindowDelegate {
 }
 
 /// Shared state between the panel controller and SwiftUI view.
+@MainActor
 final class ClipPanelViewModel: ObservableObject {
-    @Published var searchText = ""
+    /// Raw search field text. Filtering is debounced via `debouncedQuery`.
+    @Published var searchText = "" {
+        didSet { scheduleDebouncedQueryUpdate() }
+    }
+
+    /// Published once per query/clips change — views must not re-filter on read.
+    @Published private(set) var filteredClips: [Clip] = []
+
     @Published var selectedIDs: Set<UUID> = []
     @Published var focusedIndex = 0
     @Published var focusSearchToken = 0
@@ -155,22 +163,61 @@ final class ClipPanelViewModel: ObservableObject {
     /// Anchor index for Shift-click / Shift-arrow range selection.
     private var selectionAnchorIndex = 0
 
+    private var debouncedQuery = ""
+    private var debounceTask: Task<Void, Never>?
+    private var filterTask: Task<Void, Never>?
+    private var filterGeneration = 0
+    private var clipsObserver: NSObjectProtocol?
+
+    private static let searchDebounceNanoseconds: UInt64 = 120_000_000
+    /// Histories at or above this size filter off the main thread.
+    private static let offMainFilterThreshold = 400
+
     var onClose: (() -> Void)?
 
+    init() {
+        filteredClips = ClipStore.shared.clips
+        clipsObserver = NotificationCenter.default.addObserver(
+            forName: .clipsDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.recomputeFilteredClips()
+            }
+        }
+    }
+
+    deinit {
+        if let clipsObserver {
+            NotificationCenter.default.removeObserver(clipsObserver)
+        }
+        debounceTask?.cancel()
+        filterTask?.cancel()
+    }
+
     func prepareForDisplay() {
+        debounceTask?.cancel()
+        filterTask?.cancel()
         searchText = ""
+        debouncedQuery = ""
         selectedIDs = []
         focusedIndex = 0
         selectionAnchorIndex = 0
         isDetailExpanded = false
+        filteredClips = ClipStore.shared.clips
     }
 
     func resetTransientState() {
+        debounceTask?.cancel()
+        filterTask?.cancel()
         searchText = ""
+        debouncedQuery = ""
         selectedIDs = []
         focusedIndex = 0
         selectionAnchorIndex = 0
         isDetailExpanded = false
+        filteredClips = []
     }
 
     /// Returns true if the event was handled (and should be swallowed).
@@ -194,7 +241,7 @@ final class ClipPanelViewModel: ObservableObject {
         }
 
         let store = ClipStore.shared
-        let clips = filteredClips(from: store.clips)
+        let clips = filteredClips
 
         // Tab — toggle expanded detail view.
         if event.keyCode == 48, !mods.contains(.shift) {
@@ -252,10 +299,49 @@ final class ClipPanelViewModel: ObservableObject {
         return textView.selectedRange().length > 0
     }
 
-    func filteredClips(from clips: [Clip]) -> [Clip] {
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !query.isEmpty else { return clips }
-        return clips.filter { $0.searchBlob.contains(query) }
+    private func scheduleDebouncedQueryUpdate() {
+        let trimmed = ClipSearch.normalizedQuery(searchText)
+        debounceTask?.cancel()
+
+        // Clearing the query should update immediately.
+        if trimmed.isEmpty {
+            debouncedQuery = ""
+            recomputeFilteredClips()
+            return
+        }
+
+        debounceTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: Self.searchDebounceNanoseconds)
+            guard let self, !Task.isCancelled else { return }
+            self.debouncedQuery = trimmed
+            self.recomputeFilteredClips()
+        }
+    }
+
+    private func recomputeFilteredClips() {
+        filterTask?.cancel()
+        filterGeneration += 1
+        let generation = filterGeneration
+        let query = debouncedQuery
+        let clips = ClipStore.shared.clips
+
+        guard !query.isEmpty else {
+            filteredClips = clips
+            return
+        }
+
+        if clips.count < Self.offMainFilterThreshold {
+            filteredClips = ClipSearch.filter(clips, query: query)
+            return
+        }
+
+        filterTask = Task { @MainActor [weak self] in
+            let result = await Task.detached(priority: .userInitiated) {
+                ClipSearch.filter(clips, query: query)
+            }.value
+            guard let self, !Task.isCancelled, generation == self.filterGeneration else { return }
+            self.filteredClips = result
+        }
     }
 
     func moveFocus(by delta: Int, in clips: [Clip], extending: Bool = false) {
@@ -344,7 +430,10 @@ final class ClipPanelViewModel: ObservableObject {
         store.remove(ids: ids)
         selectedIDs.subtract(ids)
 
-        let remaining = filteredClips(from: store.clips)
+        // Ensure the published list is current before adjusting focus
+        // (clipsDidChange may hop via Task).
+        recomputeFilteredClips()
+        let remaining = filteredClips
         if remaining.isEmpty {
             focusedIndex = 0
             selectionAnchorIndex = 0
