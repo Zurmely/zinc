@@ -110,12 +110,31 @@ else
   cp "$PROVISIONING_PROFILE_PATH" "$CONTENTS/embedded.provisionprofile"
 fi
 
+ADHOC_SIGN=0
 if [[ -n "$IDENTITY" ]]; then
   echo "Signing with: $IDENTITY"
   codesign -s "$IDENTITY" --force --deep --options runtime --entitlements "$ENTITLEMENTS" "$APP"
 else
-  echo "warning: no Apple Development identity found — falling back to ad-hoc" >&2
-  echo "warning: Accessibility permission will need re-granting after each rebuild" >&2
+  ADHOC_SIGN=1
+  cat >&2 <<'EOF'
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+!!  AD-HOC SIGNING FALLBACK
+!!  No Apple Development / Developer ID identity found.
+!!  Signing Zinc.app with codesign -s - (ad-hoc).
+!!
+!!  Accessibility TCC is tied to the app's CDHash. Ad-hoc signing
+!!  rotates the CDHash on EVERY rebuild, so macOS will ignore a
+!!  previously enabled Accessibility toggle.
+!!
+!!  After EACH rebuild you must:
+!!    1. Quit Zinc
+!!    2. System Settings → Privacy & Security → Accessibility
+!!    3. Remove Zinc if listed, then re-add / enable it
+!!    4. open Zinc.app  (never run the raw .build binary)
+!!
+!!  Prefer an Apple Development certificate so the grant sticks.
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+EOF
   codesign -s - --force --deep --identifier "com.zurmely.zinc" --entitlements "$ENTITLEMENTS" "$APP"
 fi
 
@@ -130,5 +149,8 @@ codesign -dv "$APP" 2>&1 | sed -n '1,12p' || true
 echo "=== Entitlements embedded ==="
 codesign -d --entitlements - "$APP" 2>/dev/null || true
 
-echo "Built $APP"
+echo "Built $APP (SPM build path: $BUILD_PATH)"
 echo "Run: open $APP"
+if [[ "$ADHOC_SIGN" -eq 1 ]]; then
+  echo "NOTE: ad-hoc build — re-grant Accessibility after this rebuild before testing double-Shift." >&2
+fi
