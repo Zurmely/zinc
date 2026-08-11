@@ -37,7 +37,6 @@ final class ClipPanelController: NSWindowController, NSWindowDelegate {
         panel.isReleasedWhenClosed = false
         panel.minSize = PanelGeometry.minSize
         panel.maxSize = PanelGeometry.maxSize
-        // Keep the titlebar drag region; only hide the traffic lights.
         panel.standardWindowButton(.closeButton)?.isHidden = true
         panel.standardWindowButton(.miniaturizeButton)?.isHidden = true
         panel.standardWindowButton(.zoomButton)?.isHidden = true
@@ -52,10 +51,27 @@ final class ClipPanelController: NSWindowController, NSWindowDelegate {
             self?.closePanel()
         }
 
+        // AppKit drag bar *above* SwiftUI — NSHostingView ignores mouseDownCanMoveWindow.
+        let root = NSView(frame: NSRect(origin: .zero, size: Self.panelSize))
+        root.wantsLayer = true
+        root.autoresizingMask = [.width, .height]
+
         let hosting = NSHostingView(rootView: ClipListView(viewModel: viewModel))
-        hosting.frame = NSRect(origin: .zero, size: Self.panelSize)
+        hosting.frame = root.bounds
         hosting.autoresizingMask = [.width, .height]
-        panel.contentView = hosting
+
+        let dragHeight: CGFloat = 24
+        let dragBar = PanelWindowDragBarView(frame: NSRect(
+            x: 0,
+            y: Self.panelSize.height - dragHeight,
+            width: Self.panelSize.width,
+            height: dragHeight
+        ))
+        dragBar.autoresizingMask = [.width, .minYMargin]
+
+        root.addSubview(hosting)
+        root.addSubview(dragBar) // must be on top to receive clicks
+        panel.contentView = root
         hostingView = hosting
 
         NotificationCenter.default.addObserver(
@@ -566,5 +582,43 @@ final class ClipPanelViewModel: ObservableObject {
         undoBannerWorkItem = nil
         showDeleteUndoAffordance = false
         deleteUndoMessage = nil
+    }
+}
+
+/// Top chrome that owns window dragging. SwiftUI/`NSHostingView` does not honor
+/// `mouseDownCanMoveWindow`, so we call `performDrag` from AppKit directly.
+private final class PanelWindowDragBarView: NSView {
+    override var isOpaque: Bool { false }
+    override var acceptsFirstResponder: Bool { false }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.clear.cgColor
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func mouseDown(with event: NSEvent) {
+        window?.performDrag(with: event)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        let gripWidth: CGFloat = 36
+        let gripHeight: CGFloat = 4
+        let rect = NSRect(
+            x: (bounds.width - gripWidth) / 2,
+            y: (bounds.height - gripHeight) / 2,
+            width: gripWidth,
+            height: gripHeight
+        )
+        NSColor.secondaryLabelColor.withAlphaComponent(0.45).setFill()
+        NSBezierPath(roundedRect: rect, xRadius: 2, yRadius: 2).fill()
     }
 }
