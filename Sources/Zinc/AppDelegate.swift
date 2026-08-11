@@ -16,6 +16,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateStatusTooltip()
         // Ask for Accessibility after monitors are wired (alert is async, single dialog).
         Permissions.requestAccessibilityIfNeeded()
+        // Offer launch-at-login once Accessibility is already granted (never silently enable).
+        DispatchQueue.main.async {
+            LaunchAtLoginController.shared.promptIfAppropriate()
+        }
     }
 
     /// Accessory apps need an explicit main menu for Cmd+Q to work.
@@ -100,6 +104,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         shiftMonitor.onMonitoringBecameActive = {
             SaveHUD.showMonitorActive()
+            // First Accessibility grant — offer launch-at-login with an explicit prompt.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                LaunchAtLoginController.shared.promptIfAppropriate()
+            }
         }
         shiftMonitor.start()
 
