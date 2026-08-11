@@ -4,10 +4,14 @@ import ZincCore
 
 struct ClipListView: View {
     @ObservedObject var viewModel: ClipPanelViewModel
+    let presentationMode: ZincPresentationMode
     @ObservedObject private var store = ClipStore.shared
     @ObservedObject private var previewStore = MarkdownPreviewStore.shared
     @FocusState private var searchFocused: Bool
     @AppStorage("zinc.shortcutsHelpExpanded") private var shortcutsHelpExpanded = false
+    @AppStorage("zinc.listColumnWidth") private var listColumnWidth: Double = 320
+
+    private var isWindowMode: Bool { presentationMode == .window }
 
     private var filteredClips: [Clip] {
         viewModel.filteredClips(from: store.clips)
@@ -19,8 +23,10 @@ struct ClipListView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            searchBar
-            Divider()
+            if !isWindowMode {
+                searchBar
+                Divider()
+            }
             if filteredClips.isEmpty {
                 emptyState
             } else if viewModel.isDetailExpanded, let focusedClip {
@@ -31,14 +37,12 @@ struct ClipListView: View {
             Divider()
             footer
         }
-        .background(VisualEffectBackground())
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(Color.primary.opacity(0.12), lineWidth: 1)
-        )
+        .background(VisualEffectBackground(material: isWindowMode ? .windowBackground : .hudWindow))
+        .modifier(OverlayChromeModifier(isWindowMode: isWindowMode))
         .onChange(of: viewModel.focusSearchToken) { _, _ in
-            searchFocused = true
+            if !isWindowMode {
+                searchFocused = true
+            }
         }
         .onChange(of: viewModel.searchText) { _, _ in
             viewModel.focusedIndex = 0
@@ -49,7 +53,9 @@ struct ClipListView: View {
             }
         }
         .onAppear {
-            searchFocused = true
+            if !isWindowMode {
+                searchFocused = true
+            }
             if let clip = focusedClip {
                 previewStore.loadIfNeeded(for: clip)
             }
@@ -57,19 +63,8 @@ struct ClipListView: View {
     }
 
     private var searchBar: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(.secondary)
-            TextField("Search saved clips...", text: $viewModel.searchText)
-                .textFieldStyle(.plain)
-                .font(.system(size: 16))
-                .focused($searchFocused)
-                .onSubmit {
-                    viewModel.copySelectedAndClose(from: store, clips: filteredClips)
-                }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 14)
+        ClipSearchBar(viewModel: viewModel)
+            .padding(.vertical, 4)
     }
 
     private var emptyState: some View {
@@ -88,24 +83,47 @@ struct ClipListView: View {
         .padding()
         .contentShape(Rectangle())
         .onTapGesture {
-            searchFocused = true
+            if !isWindowMode {
+                searchFocused = true
+            } else {
+                viewModel.focusSearchToken += 1
+            }
         }
     }
 
+    @ViewBuilder
     private var splitContent: some View {
-        HStack(spacing: 0) {
-            clipList
-                .frame(width: 320)
-            Divider()
-            if let focusedClip {
-                ClipDetailView(clip: focusedClip)
-            } else {
-                Text("Select a clip")
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+        if isWindowMode {
+            HSplitView {
+                clipList
+                    .frame(
+                        minWidth: 260,
+                        idealWidth: listColumnWidth,
+                        maxWidth: 460
+                    )
+                detailPane
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            HStack(spacing: 0) {
+                clipList
+                    .frame(width: 320)
+                Divider()
+                detailPane
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    @ViewBuilder
+    private var detailPane: some View {
+        if let focusedClip {
+            ClipDetailView(clip: focusedClip)
+        } else {
+            Text("Select a clip")
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
     }
 
     private var clipList: some View {
@@ -219,6 +237,15 @@ struct ClipListView: View {
                 ShortcutHint(keys: ["⌘", "⌫"], label: "delete"),
             ]
         }
+        if isWindowMode {
+            return [
+                ShortcutHint(keys: ["↑", "↓"], label: "move"),
+                ShortcutHint(keys: ["tab"], label: "expand"),
+                ShortcutHint(keys: ["↵"], label: "copy"),
+                ShortcutHint(keys: ["⌘", "⌫"], label: "delete"),
+                ShortcutHint(keys: ["⌘", "W"], label: "close"),
+            ]
+        }
         return [
             ShortcutHint(keys: ["↑", "↓"], label: "move"),
             ShortcutHint(keys: ["tab"], label: "expand"),
@@ -236,6 +263,23 @@ struct ClipListView: View {
             viewModel.cmdClick(index: index, in: filteredClips)
         } else {
             viewModel.selectOnly(index: index, in: filteredClips)
+        }
+    }
+}
+
+private struct OverlayChromeModifier: ViewModifier {
+    let isWindowMode: Bool
+
+    func body(content: Content) -> some View {
+        if isWindowMode {
+            content
+        } else {
+            content
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12)
+                        .stroke(Color.primary.opacity(0.12), lineWidth: 1)
+                )
         }
     }
 }
@@ -399,13 +443,17 @@ private struct ClipRowView: View {
 }
 
 private struct VisualEffectBackground: NSViewRepresentable {
+    let material: NSVisualEffectView.Material
+
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
-        view.material = .hudWindow
+        view.material = material
         view.blendingMode = .behindWindow
         view.state = .active
         return view
     }
 
-    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
+        nsView.material = material
+    }
 }

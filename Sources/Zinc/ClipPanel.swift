@@ -2,24 +2,77 @@ import AppKit
 import SwiftUI
 import ZincCore
 
-final class ClipPanelController: NSWindowController, NSWindowDelegate {
-    static let shared = ClipPanelController()
+typealias ClipPanelController = ClipWindowController
+
+final class ClipWindowController: NSWindowController, NSWindowDelegate {
+    static let shared = ClipWindowController()
 
     private var previousApp: NSRunningApplication?
     private var localKeyMonitor: Any?
     private var hostingView: NSHostingView<ClipListView>?
     private let viewModel = ClipPanelViewModel()
     private var openedAt: Date?
+    private var searchAccessory: NSTitlebarAccessoryViewController?
+    private var presentationMode: ZincPresentationMode
+    private var hasAcquiredRegularPolicy = false
+
+    private static let defaultSize = NSSize(width: 900, height: 560)
+    private static let minWindowSize = NSSize(width: 680, height: 420)
+    private static let frameAutosaveName = "ZincMainWindow"
 
     private init() {
+        presentationMode = PresentationSettings.shared.mode
+        viewModel.presentationMode = presentationMode
+
+        let window = Self.makeWindow(for: presentationMode)
+        super.init(window: window)
+        window.delegate = self
+
+        viewModel.onClose = { [weak self] in
+            self?.closePanel()
+        }
+
+        let hosting = NSHostingView(rootView: makeClipListView())
+        configureHosting(hosting, in: window)
+        hostingView = hosting
+
+        if presentationMode == .window {
+            installSearchAccessory(on: window)
+        }
+
+        NotificationCenter.default.addObserver(
+            forName: .zincPresentationModeDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.handlePresentationModeChange()
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    // MARK: - Window factories
+
+    private static func makeWindow(for mode: ZincPresentationMode) -> NSWindow {
+        switch mode {
+        case .overlay:
+            return makeOverlayPanel()
+        case .window:
+            return makeMainWindow()
+        }
+    }
+
+    private static func makeOverlayPanel() -> NSPanel {
         let panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 900, height: 560),
+            contentRect: NSRect(origin: .zero, size: defaultSize),
             styleMask: [.titled, .fullSizeContentView, .closable],
             backing: .buffered,
             defer: false
         )
 
-        // Keyable floating panel so the search field can accept typing.
         panel.isFloatingPanel = true
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -35,24 +88,135 @@ final class ClipPanelController: NSWindowController, NSWindowDelegate {
         panel.standardWindowButton(.miniaturizeButton)?.isHidden = true
         panel.standardWindowButton(.zoomButton)?.isHidden = true
 
-        super.init(window: panel)
-        panel.delegate = self
+        return panel
+    }
 
-        viewModel.onClose = { [weak self] in
-            self?.closePanel()
+    private static func makeMainWindow() -> NSWindow {
+        let window = NSWindow(
+            contentRect: centeredFrame(size: defaultSize),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "Zinc"
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.isMovableByWindowBackground = false
+        window.collectionBehavior = [.fullScreenPrimary]
+        window.isReleasedWhenClosed = false
+        window.contentMinSize = minWindowSize
+        window.setFrameAutosaveName(frameAutosaveName)
+        window.isRestorable = true
+        return window
+    }
+
+    private static func centeredFrame(size: NSSize) -> NSRect {
+        guard let screen = NSScreen.main else {
+            return NSRect(origin: .zero, size: size)
+        }
+        let screenFrame = screen.visibleFrame
+        let origin = NSPoint(
+            x: screenFrame.midX - size.width / 2,
+            y: screenFrame.midY - size.height / 2 + 40
+        )
+        return NSRect(origin: origin, size: size)
+    }
+
+    private func makeClipListView() -> ClipListView {
+        ClipListView(viewModel: viewModel, presentationMode: presentationMode)
+    }
+
+    private func configureHosting(_ hosting: NSHostingView<ClipListView>, in window: NSWindow) {
+        hosting.rootView = makeClipListView()
+        hosting.frame = window.contentLayoutRect
+        hosting.autoresizingMask = [.width, .height]
+        window.contentView = hosting
+    }
+
+    private func installSearchAccessory(on window: NSWindow) {
+        removeSearchAccessory(from: window)
+
+        let accessory = NSTitlebarAccessoryViewController()
+        accessory.layoutAttribute = .bottom
+
+        let searchBar = ClipSearchBar(viewModel: viewModel)
+        let hosting = NSHostingView(rootView: searchBar)
+        hosting.frame = NSRect(x: 0, y: 0, width: window.frame.width, height: 44)
+        hosting.autoresizingMask = [.width]
+        accessory.view = hosting
+
+        window.addTitlebarAccessoryViewController(accessory)
+        searchAccessory = accessory
+    }
+
+    private func removeSearchAccessory(from window: NSWindow) {
+        guard let searchAccessory else { return }
+        if let index = window.titlebarAccessoryViewControllers.firstIndex(of: searchAccessory) {
+            window.removeTitlebarAccessoryViewController(at: index)
+        }
+        self.searchAccessory = nil
+    }
+
+    // MARK: - Mode switching
+
+    private func handlePresentationModeChange() {
+        let newMode = PresentationSettings.shared.mode
+        guard newMode != presentationMode else { return }
+
+        let wasVisible = window?.isVisible == true
+        let selectingClipID = viewModel.clipAtFocusedIndex(
+            in: viewModel.filteredClips(from: ClipStore.shared.clips)
+        )?.id
+
+        if presentationMode == .window, hasAcquiredRegularPolicy {
+            ActivationPolicyCoordinator.releaseRegular()
+            hasAcquiredRegularPolicy = false
         }
 
-        let hosting = NSHostingView(rootView: ClipListView(viewModel: viewModel))
-        hosting.frame = NSRect(x: 0, y: 0, width: 900, height: 560)
-        hosting.autoresizingMask = [.width, .height]
-        panel.contentView = hosting
-        hostingView = hosting
+        rebuildWindow(for: newMode)
+
+        if wasVisible {
+            openPanel(selecting: selectingClipID)
+        }
     }
 
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
+    private func rebuildWindow(for mode: ZincPresentationMode) {
+        let oldWindow = window
+        let wasKey = oldWindow?.isKeyWindow == true
+        let hosting = hostingView
+
+        if let oldWindow {
+            removeSearchAccessory(from: oldWindow)
+        }
+
+        presentationMode = mode
+        viewModel.presentationMode = mode
+
+        let newWindow = Self.makeWindow(for: mode)
+        self.window = newWindow
+        newWindow.delegate = self
+
+        if let hosting {
+            configureHosting(hosting, in: newWindow)
+        } else {
+            let newHosting = NSHostingView(rootView: makeClipListView())
+            configureHosting(newHosting, in: newWindow)
+            hostingView = newHosting
+        }
+
+        if mode == .window {
+            installSearchAccessory(on: newWindow)
+        }
+
+        oldWindow?.delegate = nil
+        oldWindow?.orderOut(nil)
+
+        if wasKey, newWindow.isVisible {
+            newWindow.makeKey()
+        }
     }
+
+    // MARK: - Public API
 
     func toggle() {
         if window?.isVisible == true {
@@ -63,18 +227,16 @@ final class ClipPanelController: NSWindowController, NSWindowDelegate {
     }
 
     func openPanel(selecting clipID: UUID? = nil) {
-        guard let panel = window else { return }
+        rebuildWindowIfNeeded()
+        guard let window else { return }
 
-        previousApp = NSWorkspace.shared.frontmostApplication
-
-        if let screen = NSScreen.main {
-            let screenFrame = screen.visibleFrame
-            let panelSize = panel.frame.size
-            let origin = NSPoint(
-                x: screenFrame.midX - panelSize.width / 2,
-                y: screenFrame.midY - panelSize.height / 2 + 40
-            )
-            panel.setFrame(NSRect(origin: origin, size: panelSize), display: true)
+        if presentationMode == .overlay {
+            previousApp = NSWorkspace.shared.frontmostApplication
+            centerOverlayPanel(window)
+        } else {
+            previousApp = nil
+            ActivationPolicyCoordinator.acquireRegular()
+            hasAcquiredRegularPolicy = true
         }
 
         viewModel.prepareForDisplay()
@@ -87,14 +249,14 @@ final class ClipPanelController: NSWindowController, NSWindowDelegate {
         }
 
         NSApp.activate(ignoringOtherApps: true)
-        panel.makeKeyAndOrderFront(nil)
-        panel.orderFrontRegardless()
+        window.makeKeyAndOrderFront(nil)
+        if presentationMode == .overlay {
+            window.orderFrontRegardless()
+        }
         openedAt = Date()
 
         installKeyMonitor()
 
-        // Focus the search field after the window is key.
-        // Skip when opening a specific clip — detail view is the focus.
         if clipID == nil {
             DispatchQueue.main.async {
                 self.viewModel.focusSearchToken += 1
@@ -106,19 +268,50 @@ final class ClipPanelController: NSWindowController, NSWindowDelegate {
     }
 
     func closePanel() {
+        dismissPanel(restorePreviousApp: presentationMode == .overlay)
+    }
+
+    private func dismissPanel(restorePreviousApp: Bool) {
         removeKeyMonitor()
         openedAt = nil
-        window?.orderOut(nil)
         viewModel.resetTransientState()
 
-        if let previousApp, previousApp != NSRunningApplication.current {
+        if restorePreviousApp, let previousApp, previousApp != NSRunningApplication.current {
             previousApp.activate()
         }
         previousApp = nil
+
+        if presentationMode == .window, hasAcquiredRegularPolicy {
+            ActivationPolicyCoordinator.releaseRegular()
+            hasAcquiredRegularPolicy = false
+        }
+
+        window?.orderOut(nil)
     }
 
+    private func rebuildWindowIfNeeded() {
+        let currentMode = PresentationSettings.shared.mode
+        guard currentMode != presentationMode else { return }
+        rebuildWindow(for: currentMode)
+    }
+
+    private func centerOverlayPanel(_ window: NSWindow) {
+        if let screen = NSScreen.main {
+            let screenFrame = screen.visibleFrame
+            let panelSize = window.frame.size
+            let origin = NSPoint(
+                x: screenFrame.midX - panelSize.width / 2,
+                y: screenFrame.midY - panelSize.height / 2 + 40
+            )
+            window.setFrame(NSRect(origin: origin, size: panelSize), display: true)
+        }
+    }
+
+    // MARK: - NSWindowDelegate
+
     func windowDidResignKey(_ notification: Notification) {
-        // Ignore resign events that happen while the panel is still opening.
+        guard presentationMode == .overlay else { return }
+
         if let openedAt, Date().timeIntervalSince(openedAt) < 0.3 {
             return
         }
@@ -127,6 +320,13 @@ final class ClipPanelController: NSWindowController, NSWindowDelegate {
             self.closePanel()
         }
     }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        dismissPanel(restorePreviousApp: false)
+        return false
+    }
+
+    // MARK: - Key monitor
 
     private func installKeyMonitor() {
         removeKeyMonitor()
@@ -151,6 +351,8 @@ final class ClipPanelViewModel: ObservableObject {
     @Published var focusedIndex = 0
     @Published var focusSearchToken = 0
     @Published var isDetailExpanded = false
+
+    var presentationMode: ZincPresentationMode = .overlay
 
     /// Anchor index for Shift-click / Shift-arrow range selection.
     private var selectionAnchorIndex = 0
@@ -183,11 +385,26 @@ final class ClipPanelViewModel: ObservableObject {
             return true
         }
 
-        // Esc — collapse expanded detail first, then close panel.
+        // Cmd+W — close window (window mode).
+        if presentationMode == .window,
+           mods.contains(.command),
+           event.charactersIgnoringModifiers == "w" {
+            NSApp.keyWindow?.performClose(nil)
+            return true
+        }
+
+        // Esc — behavior depends on presentation mode.
         if event.keyCode == 53 {
             if isDetailExpanded {
                 isDetailExpanded = false
                 return true
+            }
+            if presentationMode == .window {
+                if !searchText.isEmpty {
+                    searchText = ""
+                    return true
+                }
+                return false
             }
             onClose?()
             return true
@@ -215,7 +432,6 @@ final class ClipPanelViewModel: ObservableObject {
             copySelectedAndClose(from: store, clips: clips)
             return true
         case 51, 117: // Delete / Forward Delete
-            // macOS convention: Cmd+Delete removes items. Plain Delete edits search.
             if mods.contains(.command) {
                 deleteSelected(from: store, clips: clips)
                 return true
@@ -223,7 +439,6 @@ final class ClipPanelViewModel: ObservableObject {
             return false
         case 8: // C
             if mods.contains(.command) {
-                // Let the system copy a partial text selection (detail preview / search field).
                 if hasActiveTextSelection {
                     return false
                 }
@@ -231,8 +446,7 @@ final class ClipPanelViewModel: ObservableObject {
                 return true
             }
             return false
-        case 49: // Space — toggle multi-select on focused row when not typing a query space meaningfully
-            // Allow Space to toggle selection when search is empty (Spotlight/Finder-like).
+        case 49: // Space
             if searchText.isEmpty, let clip = clipAtFocusedIndex(in: clips) {
                 toggleSelection(clip.id)
                 return true
@@ -243,8 +457,6 @@ final class ClipPanelViewModel: ObservableObject {
         }
     }
 
-    /// True when the key window’s first responder is an `NSTextView` with a non-empty selection
-    /// (SwiftUI selectable `Text` and the search field editor both use this).
     private var hasActiveTextSelection: Bool {
         guard let textView = NSApp.keyWindow?.firstResponder as? NSTextView else {
             return false
@@ -265,7 +477,6 @@ final class ClipPanelViewModel: ObservableObject {
         if extending {
             selectRange(from: selectionAnchorIndex, to: focusedIndex, in: clips)
         } else {
-            // Keep single-selection in sync with keyboard focus.
             let clip = clips[focusedIndex]
             selectedIDs = [clip.id]
             selectionAnchorIndex = focusedIndex
@@ -327,7 +538,9 @@ final class ClipPanelViewModel: ObservableObject {
 
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(texts.joined(separator: "\n"), forType: .string)
-        onClose?()
+        if presentationMode == .overlay {
+            onClose?()
+        }
     }
 
     func deleteSelected(from store: ClipStore, clips: [Clip]) {

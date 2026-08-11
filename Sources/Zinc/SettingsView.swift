@@ -7,6 +7,7 @@ struct SettingsView: View {
     @ObservedObject private var settings = ShiftFilterSettings.shared
     @ObservedObject private var shortcutSettings = ShortcutSettings.shared
     @ObservedObject private var exportSettings = ExportSettings.shared
+    @ObservedObject private var presentationSettings = PresentationSettings.shared
     @State private var selectedExcludedIDs = Set<String>()
     @State private var holdDurationText = ""
     @State private var doubleTapWindowText = ""
@@ -15,6 +16,7 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            appearanceSection
             shortcutsSection
             doubleTapSection
             mouseSection
@@ -39,6 +41,26 @@ struct SettingsView: View {
         }
         .onChange(of: settings.triggerKey) { _, _ in
             NotificationCenter.default.post(name: .zincShiftFilterSettingsDidChange, object: nil)
+        }
+    }
+
+    private var appearanceSection: some View {
+        Section {
+            Picker("Clip panel", selection: $presentationSettings.mode) {
+                ForEach(ZincPresentationMode.allCases) { mode in
+                    Text(mode.displayName).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            Text(presentationSettings.mode == .overlay
+                ? "Overlay closes when you click away. Ideal for quick lookups."
+                : "Window stays open, can be resized, and shows a Dock icon while open.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        } header: {
+            Text("Appearance")
         }
     }
 
@@ -358,8 +380,10 @@ private final class HotkeyRecorderModel: ObservableObject {
     }
 }
 
-final class SettingsWindowController: NSWindowController {
+final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     static let shared = SettingsWindowController()
+
+    private var hasAcquiredRegularPolicy = false
 
     private init() {
         let window = NSWindow(
@@ -373,6 +397,7 @@ final class SettingsWindowController: NSWindowController {
         window.contentView = NSHostingView(rootView: SettingsView())
         window.center()
         super.init(window: window)
+        window.delegate = self
     }
 
     @available(*, unavailable)
@@ -381,9 +406,20 @@ final class SettingsWindowController: NSWindowController {
     }
 
     func showSettings() {
+        ActivationPolicyCoordinator.acquireRegular()
+        hasAcquiredRegularPolicy = true
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
         window?.center()
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if hasAcquiredRegularPolicy {
+            ActivationPolicyCoordinator.releaseRegular()
+            hasAcquiredRegularPolicy = false
+        }
+        window?.orderOut(nil)
+        return false
     }
 }
 
