@@ -211,8 +211,10 @@ final class ClipPanelViewModel: ObservableObject {
         case 126: // Up
             moveFocus(by: -1, in: clips, extending: mods.contains(.shift))
             return true
-        case 36, 76: // Return
-            copySelectedAndClose(from: store, clips: clips)
+        case 36, 76: // Return / keypad Enter
+            // Shift+Return copies plain text; Return copies Markdown (and image data).
+            let format: ClipCopyFormat = mods.contains(.shift) ? .plainText : .markdown
+            copySelectedAndClose(from: store, clips: clips, format: format)
             return true
         case 51, 117: // Delete / Forward Delete
             // macOS convention: Cmd+Delete removes items. Plain Delete edits search.
@@ -227,7 +229,9 @@ final class ClipPanelViewModel: ObservableObject {
                 if hasActiveTextSelection {
                     return false
                 }
-                copySelectedAndClose(from: store, clips: clips)
+                // ⌘C → Markdown; ⌘⇧C → plain text.
+                let format: ClipCopyFormat = mods.contains(.shift) ? .plainText : .markdown
+                copySelectedAndClose(from: store, clips: clips, format: format)
                 return true
             }
             return false
@@ -312,7 +316,11 @@ final class ClipPanelViewModel: ObservableObject {
         selectedIDs = Set(clips[lo...hi].map(\.id))
     }
 
-    func copySelectedAndClose(from store: ClipStore, clips: [Clip]) {
+    func copySelectedAndClose(
+        from store: ClipStore,
+        clips: [Clip],
+        format: ClipCopyFormat = .markdown
+    ) {
         let ids: [UUID]
         if !selectedIDs.isEmpty {
             ids = clips.filter { selectedIDs.contains($0.id) }.map(\.id)
@@ -322,11 +330,9 @@ final class ClipPanelViewModel: ObservableObject {
             return
         }
 
-        let texts = clips.filter { ids.contains($0.id) }.map(\.text)
-        guard !texts.isEmpty else { return }
-
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(texts.joined(separator: "\n"), forType: .string)
+        let selected = clips.filter { ids.contains($0.id) }
+        guard !selected.isEmpty else { return }
+        guard ClipCopy.writeToPasteboard(selected, format: format) else { return }
         onClose?()
     }
 
