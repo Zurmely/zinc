@@ -1,0 +1,25 @@
+# Minimal lint config aligned with current Zinc style. CI skips SwiftLint when unavailable.
+opt_in_rules:
+  - empty_count
+  - first_where
+
+disabled_rules:
+  - trailing_whitespace
+  - line_length
+  - type_body_length
+  - file_length
+  - function_body_length
+  - cyclomatic_complexity
+  - todo
+  - force_cast
+  - force_try
+  - identifier_name
+
+excluded:
+  - .build
+  - Zinc.app
+  - Apps
+
+line_length: 140
+indentation: 4
+reporter: "xcode"
