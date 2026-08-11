@@ -63,6 +63,7 @@ struct ClipListView: View {
             RoundedRectangle(cornerRadius: 12)
                 .stroke(Color.primary.opacity(0.12), lineWidth: 1)
         )
+        .zincWindowBackgroundDrag()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Zinc clips")
         .onChange(of: viewModel.focusSearchToken) { _, _ in
@@ -778,7 +779,7 @@ private struct AsyncThumbnailView: View {
 
 private struct VisualEffectBackground: NSViewRepresentable {
     func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
+        let view = WindowBackgroundVisualEffectView()
         view.material = .hudWindow
         view.blendingMode = .behindWindow
         view.state = .active
@@ -786,4 +787,20 @@ private struct VisualEffectBackground: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
+}
+
+private final class WindowBackgroundVisualEffectView: NSVisualEffectView {
+    override var mouseDownCanMoveWindow: Bool { true }
+}
+
+private extension View {
+    /// Restore whole-panel dragging (SwiftUI otherwise eats `isMovableByWindowBackground`).
+    @ViewBuilder
+    func zincWindowBackgroundDrag() -> some View {
+        if #available(macOS 15.0, *) {
+            simultaneousGesture(WindowDragGesture())
+        } else {
+            self
+        }
+    }
 }

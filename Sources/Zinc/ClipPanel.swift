@@ -51,27 +51,12 @@ final class ClipPanelController: NSWindowController, NSWindowDelegate {
             self?.closePanel()
         }
 
-        // AppKit drag bar *above* SwiftUI — NSHostingView ignores mouseDownCanMoveWindow.
-        let root = NSView(frame: NSRect(origin: .zero, size: Self.panelSize))
-        root.wantsLayer = true
-        root.autoresizingMask = [.width, .height]
-
-        let hosting = NSHostingView(rootView: ClipListView(viewModel: viewModel))
-        hosting.frame = root.bounds
+        // NSHostingView defaults to blocking background-window drags. Subclass so the
+        // whole panel chrome is draggable again; controls still eat their own clicks.
+        let hosting = MovableHostingView(rootView: ClipListView(viewModel: viewModel))
+        hosting.frame = NSRect(origin: .zero, size: Self.panelSize)
         hosting.autoresizingMask = [.width, .height]
-
-        let dragHeight: CGFloat = 24
-        let dragBar = PanelWindowDragBarView(frame: NSRect(
-            x: 0,
-            y: Self.panelSize.height - dragHeight,
-            width: Self.panelSize.width,
-            height: dragHeight
-        ))
-        dragBar.autoresizingMask = [.width, .minYMargin]
-
-        root.addSubview(hosting)
-        root.addSubview(dragBar) // must be on top to receive clicks
-        panel.contentView = root
+        panel.contentView = hosting
         hostingView = hosting
 
         NotificationCenter.default.addObserver(
@@ -585,40 +570,8 @@ final class ClipPanelViewModel: ObservableObject {
     }
 }
 
-/// Top chrome that owns window dragging. SwiftUI/`NSHostingView` does not honor
-/// `mouseDownCanMoveWindow`, so we call `performDrag` from AppKit directly.
-private final class PanelWindowDragBarView: NSView {
-    override var isOpaque: Bool { false }
-    override var acceptsFirstResponder: Bool { false }
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        wantsLayer = true
-        layer?.backgroundColor = NSColor.clear.cgColor
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-
-    override func mouseDown(with event: NSEvent) {
-        window?.performDrag(with: event)
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-        let gripWidth: CGFloat = 36
-        let gripHeight: CGFloat = 4
-        let rect = NSRect(
-            x: (bounds.width - gripWidth) / 2,
-            y: (bounds.height - gripHeight) / 2,
-            width: gripWidth,
-            height: gripHeight
-        )
-        NSColor.secondaryLabelColor.withAlphaComponent(0.45).setFill()
-        NSBezierPath(roundedRect: rect, xRadius: 2, yRadius: 2).fill()
-    }
+/// Lets empty panel chrome drag the window. Stock `NSHostingView` returns false for
+/// `mouseDownCanMoveWindow`, which is why `isMovableByWindowBackground` alone fails.
+private final class MovableHostingView<Content: View>: NSHostingView<Content> {
+    override var mouseDownCanMoveWindow: Bool { true }
 }
