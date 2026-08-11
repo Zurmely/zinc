@@ -5,7 +5,7 @@ import ZincCore
 final class ClipPanelController: NSWindowController, NSWindowDelegate {
     static let shared = ClipPanelController()
 
-    private static let panelSize = NSSize(width: 900, height: 560)
+    private static let panelSize = PanelGeometry.defaultSize
 
     private var previousApp: NSRunningApplication?
     private var localKeyMonitor: Any?
@@ -15,10 +15,9 @@ final class ClipPanelController: NSWindowController, NSWindowDelegate {
     private var hasRestoredFrame = false
 
     private init() {
-        let defaultRect = NSRect(origin: .zero, size: PanelGeometry.defaultSize)
         let panel = NSPanel(
-            contentRect: NSRect(origin: .zero, size: Self.panelSize),
-            styleMask: [.titled, .fullSizeContentView, .closable],
+            contentRect: NSRect(origin: .zero, size: PanelGeometry.defaultSize),
+            styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
@@ -27,6 +26,7 @@ final class ClipPanelController: NSWindowController, NSWindowDelegate {
         panel.isFloatingPanel = true
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.isMovable = true
         panel.isMovableByWindowBackground = true
         panel.backgroundColor = .clear
         panel.isOpaque = false
@@ -37,6 +37,7 @@ final class ClipPanelController: NSWindowController, NSWindowDelegate {
         panel.isReleasedWhenClosed = false
         panel.minSize = PanelGeometry.minSize
         panel.maxSize = PanelGeometry.maxSize
+        // Keep the titlebar drag region; only hide the traffic lights.
         panel.standardWindowButton(.closeButton)?.isHidden = true
         panel.standardWindowButton(.miniaturizeButton)?.isHidden = true
         panel.standardWindowButton(.zoomButton)?.isHidden = true

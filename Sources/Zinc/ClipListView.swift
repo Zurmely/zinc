@@ -39,6 +39,11 @@ struct ClipListView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            // Transparent strip so the panel can be dragged (SwiftUI otherwise eats hits).
+            WindowDragHandle()
+                .frame(maxWidth: .infinity)
+                .frame(height: 14)
+                .accessibilityHidden(true)
             searchBar
             if !availableAppFilters.isEmpty || !availableContentTypeFilters.isEmpty {
                 filterChipBar
@@ -127,7 +132,8 @@ struct ClipListView: View {
                 }
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 14)
+        .padding(.vertical, 10)
+        .background(WindowDragHandle())
     }
 
     private var filterChipBar: some View {
@@ -773,6 +779,26 @@ private struct AsyncThumbnailView: View {
             }
             image = await ImageThumbnailCache.thumbnail(at: url, maxPixelSize: maxPixelSize)
         }
+    }
+}
+
+private struct WindowDragHandle: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        MouseDownMovesWindowView()
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {}
+}
+
+/// NSView whose clicks drag the parent window (SwiftUI content otherwise blocks
+/// `isMovableByWindowBackground`).
+private final class MouseDownMovesWindowView: NSView {
+    override var mouseDownCanMoveWindow: Bool { true }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        // Participate in hit testing so empty chrome / padding can start a drag,
+        // while SwiftUI controls drawn above still receive their own events.
+        super.hitTest(point) ?? self
     }
 }
 
