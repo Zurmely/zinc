@@ -31,8 +31,9 @@ final class ClipPanelKeyPolicyTests: XCTestCase {
     }
 
     func testReturnAndKeypadEnterCopy() {
-        XCTAssertEqual(action(keyCode: UInt16(kVK_Return)), .copy)
-        XCTAssertEqual(action(keyCode: UInt16(kVK_ANSI_KeypadEnter)), .copy)
+        XCTAssertEqual(action(keyCode: UInt16(kVK_Return)), .copy(plainText: false))
+        XCTAssertEqual(action(keyCode: UInt16(kVK_ANSI_KeypadEnter)), .copy(plainText: false))
+        XCTAssertEqual(action(keyCode: UInt16(kVK_Return), shift: true), .copy(plainText: true))
     }
 
     func testDeleteRequiresCommand() {
@@ -46,14 +47,18 @@ final class ClipPanelKeyPolicyTests: XCTestCase {
         // Physical key code for ANSI I (Dvorak "C") must not matter — only the character.
         XCTAssertEqual(
             action(keyCode: UInt16(kVK_ANSI_I), characters: "c", command: true),
-            .copy
+            .copy(plainText: false)
         )
         // QWERTY C key without a "c" character (wrong layout mapping) does not copy.
         XCTAssertNil(action(keyCode: UInt16(kVK_ANSI_C), characters: "i", command: true))
         // Caps Lock / uppercase still copies.
         XCTAssertEqual(
             action(keyCode: UInt16(kVK_ANSI_C), characters: "C", command: true),
-            .copy
+            .copy(plainText: false)
+        )
+        XCTAssertEqual(
+            action(keyCode: UInt16(kVK_ANSI_C), characters: "c", command: true, shift: true),
+            .copy(plainText: true)
         )
     }
 

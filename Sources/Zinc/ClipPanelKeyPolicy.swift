@@ -7,7 +7,8 @@ enum ClipPanelKeyAction: Equatable {
     case escape
     case toggleDetail
     case moveFocus(delta: Int, extending: Bool)
-    case copy
+    /// `plainText` is true for Shift+Return / ⌘⇧C.
+    case copy(plainText: Bool)
     case delete
     case toggleMultiSelect
 }
@@ -42,7 +43,8 @@ enum ClipPanelKeyPolicy {
         case kVK_UpArrow:
             return .moveFocus(delta: -1, extending: shift)
         case kVK_Return, kVK_ANSI_KeypadEnter:
-            return .copy
+            // Shift+Return copies plain text; Return copies Markdown (and image data).
+            return .copy(plainText: shift)
         case kVK_Delete, kVK_ForwardDelete:
             // macOS convention: Cmd+Delete removes items. Plain Delete edits search.
             return command ? .delete : nil
@@ -54,7 +56,9 @@ enum ClipPanelKeyPolicy {
 
         if command, character == "c" {
             // Let the system copy a partial text selection (detail preview / search field).
-            return hasActiveTextSelection ? nil : .copy
+            if hasActiveTextSelection { return nil }
+            // ⌘C → Markdown; ⌘⇧C → plain text.
+            return .copy(plainText: shift)
         }
 
         return nil

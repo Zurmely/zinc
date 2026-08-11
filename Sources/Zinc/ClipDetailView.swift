@@ -91,9 +91,14 @@ struct ClipDetailView: View {
 
             Spacer()
 
-            Button("Copy") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(clip.text, forType: .string)
+            Button("Copy Plain") {
+                ClipCopy.writeToPasteboard([clip], format: .plainText)
+            }
+            .buttonStyle(.borderless)
+            .keyboardShortcut("c", modifiers: [.command, .shift])
+
+            Button("Copy Markdown") {
+                ClipCopy.writeToPasteboard([clip], format: .markdown)
             }
             .buttonStyle(.borderless)
             .keyboardShortcut("c", modifiers: .command)

@@ -248,14 +248,16 @@ struct ClipListView: View {
         if viewModel.isDetailExpanded {
             return [
                 ShortcutHint(keys: ["esc"], label: "collapse"),
-                ShortcutHint(keys: ["↵"], label: "copy"),
+                ShortcutHint(keys: ["↵"], label: "markdown"),
+                ShortcutHint(keys: ["⇧", "↵"], label: "plain"),
                 ShortcutHint(keys: ["⌘", "⌫"], label: "delete"),
             ]
         }
         return [
             ShortcutHint(keys: ["↑", "↓"], label: "move"),
             ShortcutHint(keys: ["tab"], label: "expand"),
-            ShortcutHint(keys: ["↵"], label: "copy"),
+            ShortcutHint(keys: ["↵"], label: "markdown"),
+            ShortcutHint(keys: ["⇧", "↵"], label: "plain"),
             ShortcutHint(keys: ["⌘", "⌫"], label: "delete"),
             ShortcutHint(keys: ["esc"], label: "close"),
         ]

@@ -209,8 +209,9 @@ final class ClipPanelViewModel: ObservableObject {
         case .moveFocus(let delta, let extending):
             moveFocus(by: delta, in: clips, extending: extending)
             return true
-        case .copy:
-            copySelectedAndClose(from: store, clips: clips)
+        case .copy(let plainText):
+            let format: ClipCopyFormat = plainText ? .plainText : .markdown
+            copySelectedAndClose(from: store, clips: clips, format: format)
             return true
         case .delete:
             deleteSelected(from: store, clips: clips)
@@ -293,7 +294,11 @@ final class ClipPanelViewModel: ObservableObject {
         selectedIDs = Set(clips[lo...hi].map(\.id))
     }
 
-    func copySelectedAndClose(from store: ClipStore, clips: [Clip]) {
+    func copySelectedAndClose(
+        from store: ClipStore,
+        clips: [Clip],
+        format: ClipCopyFormat = .markdown
+    ) {
         let ids: [UUID]
         if !selectedIDs.isEmpty {
             ids = clips.filter { selectedIDs.contains($0.id) }.map(\.id)
@@ -303,11 +308,9 @@ final class ClipPanelViewModel: ObservableObject {
             return
         }
 
-        let texts = clips.filter { ids.contains($0.id) }.map(\.text)
-        guard !texts.isEmpty else { return }
-
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(texts.joined(separator: "\n"), forType: .string)
+        let selected = clips.filter { ids.contains($0.id) }
+        guard !selected.isEmpty else { return }
+        guard ClipCopy.writeToPasteboard(selected, format: format) else { return }
         onClose?()
     }
 

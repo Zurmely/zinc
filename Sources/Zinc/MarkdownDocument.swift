@@ -63,6 +63,12 @@ struct MarkdownDocument {
         return MarkdownDocument(frontMatter: frontMatter, blocks: blocks)
     }
 
+    /// Markdown body with YAML front matter removed.
+    static func body(from fileContents: String) -> String {
+        let (_, body) = splitFrontMatter(fileContents)
+        return body.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     static func fallback(from text: String) -> MarkdownDocument {
         MarkdownDocument(frontMatter: [:], blocks: [.paragraph(text)])
     }
