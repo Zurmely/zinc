@@ -33,7 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let appMenu = NSMenu(title: "Zinc")
         appMenu.addItem(
             withTitle: "About Zinc",
-            action: nil,
+            action: #selector(showAbout),
             keyEquivalent: ""
         )
         appMenu.addItem(.separator())
@@ -120,6 +120,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             menu.addItem(.separator())
         }
 
+        menu.addItem(withTitle: "About Zinc", action: #selector(showAbout), keyEquivalent: "")
         menu.addItem(withTitle: "Quit Zinc", action: #selector(quit), keyEquivalent: "q")
 
         statusItem?.menu = menu
@@ -206,6 +207,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func showPanel() {
         ClipPanelController.shared.openPanel()
+    }
+
+    @objc private func showAbout(_ sender: Any?) {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"
+        let repoURL = URL(string: "https://github.com/Zurmely/zinc")!
+        let credits = NSAttributedString(
+            string: repoURL.absoluteString,
+            attributes: [
+                .link: repoURL,
+                .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
+                .foregroundColor: NSColor.linkColor,
+            ]
+        )
+
+        NSApp.orderFrontStandardAboutPanel(options: [
+            .applicationVersion: version,
+            .version: build,
+            .credits: credits,
+        ])
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     @objc private func showSettings() {
