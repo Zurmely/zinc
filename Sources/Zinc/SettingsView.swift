@@ -106,11 +106,13 @@ struct SettingsView: View {
                 HotkeyRecorderButton()
             }
             .accessibilityElement(children: .combine)
-            Text("Opens the saved-clips panel from anywhere. If registration fails, another app may already use this shortcut.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityHidden(true)
+            Text(
+                "Opens the saved-clips panel from anywhere. If registration fails, another app may already use this shortcut."
+            )
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityHidden(true)
         } header: {
             Text("Shortcuts")
         }
@@ -168,7 +170,8 @@ struct SettingsView: View {
                             doubleTapWindowText = "\(settings.doubleTapWindowMs)"
                         }
                     ),
-                    in: Double(ShiftFilterSettings.minDoubleTapWindowMs)...Double(ShiftFilterSettings.maxDoubleTapWindowMs),
+                    in: Double(ShiftFilterSettings.minDoubleTapWindowMs) ...
+                        Double(ShiftFilterSettings.maxDoubleTapWindowMs),
                     step: 25
                 )
                 Text("Maximum time between the two taps. Zinc's own windows always ignore this trigger.")
@@ -242,7 +245,7 @@ struct SettingsView: View {
                             holdDurationText = "\(settings.maxHoldDurationMs)"
                         }
                     ),
-                    in: Double(ShiftFilterSettings.minHoldDurationMs)...Double(ShiftFilterSettings.maxHoldDurationMs),
+                    in: Double(ShiftFilterSettings.minHoldDurationMs) ... Double(ShiftFilterSettings.maxHoldDurationMs),
                     step: 10
                 )
             }
@@ -293,15 +296,16 @@ struct SettingsView: View {
                 Spacer()
             }
 
-            Text("Double-tap capture is disabled in these apps. \(shortcutSettings.panelHotKey.displayString) still works.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            Text(
+                "Double-tap capture is disabled in these apps. \(shortcutSettings.panelHotKey.displayString) still works."
+            )
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
         } header: {
             Text("Excluded Apps")
         }
     }
-
 
     private var vaultMaintenanceSection: some View {
         Section {
@@ -315,15 +319,19 @@ struct SettingsView: View {
                 NotificationCenter.default.post(name: .zincImportArchive, object: nil)
             }
 
-            Text("Reindex rebuilds clips.json from Markdown front matter (merge by id). Export packs the vault plus index; import restores both.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            Text(
+                "Reindex rebuilds clips.json from Markdown front matter (merge by id). Export packs the vault plus index; import restores both."
+            )
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
 
-            Text("Zinc does not watch the vault for external edits (for example in Obsidian). After changing Markdown files outside Zinc, use Reindex from Vault to refresh the panel.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            Text(
+                "Zinc does not watch the vault for external edits (for example in Obsidian). After changing Markdown files outside Zinc, use Reindex from Vault to refresh the panel."
+            )
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
         } header: {
             Text("Vault")
         }
@@ -382,10 +390,12 @@ struct SettingsView: View {
                 Text("days")
                     .foregroundStyle(.secondary)
             }
-            Text("0 disables age-based cleanup. Index text is capped (~4 KB per clip); full content stays in the vault.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            Text(
+                "0 disables age-based cleanup. Index text is capped (~4 KB per clip); full content stays in the vault."
+            )
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
         } header: {
             Text("Retention")
         }
@@ -412,15 +422,17 @@ struct SettingsView: View {
             }
             Slider(
                 value: $hudSettings.durationSeconds,
-                in: HUDSettings.minDuration...HUDSettings.maxDuration,
+                in: HUDSettings.minDuration ... HUDSettings.maxDuration,
                 step: 0.1
             )
             .disabled(!hudSettings.hudEnabled)
 
-            Text("⌘-click the confirmation pill to open that clip in the panel. Reduce Motion uses a cross-fade instead of the expand animation.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            Text(
+                "⌘-click the confirmation pill to open that clip in the panel. Reduce Motion uses a cross-fade instead of the expand animation."
+            )
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
         } header: {
             Text("Save Confirmation")
         }
@@ -429,12 +441,16 @@ struct SettingsView: View {
     private var exportSection: some View {
         Section {
             Toggle("Download remote images", isOn: $exportSettings.downloadRemoteImages)
-                .accessibilityHint("Fetches HTTP images from captured HTML and saves them locally. Off by default for privacy.")
-            Text("When enabled, Zinc fetches HTTP(S) images referenced in captured HTML and saves them locally. Off by default for privacy.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityHidden(true)
+                .accessibilityHint(
+                    "Fetches HTTP images from captured HTML and saves them locally. Off by default for privacy."
+                )
+            Text(
+                "When enabled, Zinc fetches HTTP(S) images referenced in captured HTML and saves them locally. Off by default for privacy."
+            )
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityHidden(true)
         } header: {
             Text("Export")
         }
@@ -517,7 +533,9 @@ struct SettingsView: View {
             guard let bundle = Bundle(url: url),
                   let bundleID = bundle.bundleIdentifier,
                   !bundleID.isEmpty else { continue }
-            if bundleID == Bundle.main.bundleIdentifier { continue }
+            if bundleID == Bundle.main.bundleIdentifier {
+                continue
+            }
             settings.addExcludedBundleID(bundleID)
         }
     }
@@ -585,10 +603,18 @@ private final class HotkeyRecorderModel: ObservableObject {
     private static func carbonModifiers(from flags: NSEvent.ModifierFlags) -> UInt32 {
         let mask = flags.intersection(.deviceIndependentFlagsMask)
         var result: UInt32 = 0
-        if mask.contains(.control) { result |= UInt32(controlKey) }
-        if mask.contains(.option) { result |= UInt32(optionKey) }
-        if mask.contains(.shift) { result |= UInt32(shiftKey) }
-        if mask.contains(.command) { result |= UInt32(cmdKey) }
+        if mask.contains(.control) {
+            result |= UInt32(controlKey)
+        }
+        if mask.contains(.option) {
+            result |= UInt32(optionKey)
+        }
+        if mask.contains(.shift) {
+            result |= UInt32(shiftKey)
+        }
+        if mask.contains(.command) {
+            result |= UInt32(cmdKey)
+        }
         return result
     }
 }

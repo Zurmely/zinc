@@ -20,7 +20,8 @@ enum ClipIndexRecoveryAlert {
 
         \(offer.preservedCorruptURL.lastPathComponent)
 
-        Your Markdown vault files are still on disk. You can rebuild the history from the vault\(offer.backupAvailable ? ", restore the last good backup," : "") or start with an empty index.
+        Your Markdown vault files are still on disk. You can rebuild the history from the vault\(offer
+            .backupAvailable ? ", restore the last good backup," : "") or start with an empty index.
         """
         alert.alertStyle = .warning
         alert.addButton(withTitle: "Reindex from Vault")

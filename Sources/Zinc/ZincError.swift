@@ -18,24 +18,24 @@ enum ZincError: Error, LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .vaultUnavailable(let path, let message):
-            return "Vault unavailable at \(path): \(message)"
-        case .vaultNotWritable(let path, let message):
-            return "Vault not writable at \(path): \(message)"
-        case .exportDirectoryFailed(let message):
-            return "Failed to create export directory: \(message)"
-        case .archiveFailed(let message):
-            return message
-        case .markdownWriteFailed(let message):
-            return "Failed to write markdown: \(message)"
-        case .imageWriteFailed(let message):
-            return "Failed to write image: \(message)"
-        case .indexSaveFailed(let message):
-            return "Failed to save clip index: \(message)"
-        case .indexLoadFailed(let message):
-            return "Failed to load clip index: \(message)"
-        case .trashFailed(let path, let message):
-            return "Failed to trash \(path): \(message)"
+        case let .vaultUnavailable(path, message):
+            "Vault unavailable at \(path): \(message)"
+        case let .vaultNotWritable(path, message):
+            "Vault not writable at \(path): \(message)"
+        case let .exportDirectoryFailed(message):
+            "Failed to create export directory: \(message)"
+        case let .archiveFailed(message):
+            message
+        case let .markdownWriteFailed(message):
+            "Failed to write markdown: \(message)"
+        case let .imageWriteFailed(message):
+            "Failed to write image: \(message)"
+        case let .indexSaveFailed(message):
+            "Failed to save clip index: \(message)"
+        case let .indexLoadFailed(message):
+            "Failed to load clip index: \(message)"
+        case let .trashFailed(path, message):
+            "Failed to trash \(path): \(message)"
         }
     }
 
@@ -43,28 +43,28 @@ enum ZincError: Error, LocalizedError, Equatable {
     var hudTitle: String {
         switch self {
         case .vaultUnavailable, .vaultNotWritable:
-            return "Couldn't save — vault unavailable"
+            "Couldn't save — vault unavailable"
         case .exportDirectoryFailed, .markdownWriteFailed, .imageWriteFailed:
-            return "Couldn't save — write failed"
+            "Couldn't save — write failed"
         case .indexSaveFailed:
-            return "Couldn't save — index unavailable"
+            "Couldn't save — index unavailable"
         case .indexLoadFailed:
-            return "Couldn't load clips"
+            "Couldn't load clips"
         case .trashFailed:
-            return "Couldn't move to Trash"
+            "Couldn't move to Trash"
         case .archiveFailed:
-            return "Couldn't complete archive"
+            "Couldn't complete archive"
         }
     }
 
     var hudHint: String? {
         switch recoveryAction {
         case .chooseVaultFolder:
-            return "Cmd+Click to choose folder"
+            "Cmd+Click to choose folder"
         case .openSettings:
-            return "Cmd+Click for Settings"
+            "Cmd+Click for Settings"
         case nil:
-            return nil
+            nil
         }
     }
 
@@ -72,13 +72,13 @@ enum ZincError: Error, LocalizedError, Equatable {
         switch self {
         case .vaultUnavailable, .vaultNotWritable, .exportDirectoryFailed,
              .markdownWriteFailed, .imageWriteFailed:
-            return .chooseVaultFolder
+            .chooseVaultFolder
         case .indexSaveFailed, .indexLoadFailed:
-            return .openSettings
+            .openSettings
         case .trashFailed:
-            return .chooseVaultFolder
+            .chooseVaultFolder
         case .archiveFailed:
-            return nil
+            nil
         }
     }
 

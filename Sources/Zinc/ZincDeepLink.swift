@@ -25,7 +25,8 @@ enum ZincDeepLink: Equatable {
             .split(separator: "/")
             .map(String.init)
         if components.count >= 2, components[0].lowercased() == "clip",
-           let id = UUID(uuidString: components[1]) {
+           let id = UUID(uuidString: components[1])
+        {
             return .openClip(id)
         }
 

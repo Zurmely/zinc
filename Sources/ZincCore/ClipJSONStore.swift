@@ -64,9 +64,9 @@ public final class ClipJSONStore: ObservableObject {
         switch indexFile.load() {
         case .missing:
             break
-        case .loaded(let loaded):
+        case let .loaded(loaded):
             clips = loaded
-        case .corrupt(let preservedURL):
+        case let .corrupt(preservedURL):
             NSLog("Zinc: failed to load clips cache; preserved corrupt index at \(preservedURL.path)")
             clips = []
         }

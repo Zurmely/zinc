@@ -19,26 +19,32 @@ struct MarkdownDocument {
 
     var contentTypeLabel: String {
         if blocks.contains(where: {
-            if case .image = $0 { return true }
+            if case .image = $0 {
+                return true
+            }
             return false
         }) {
             return "Image"
         }
         if blocks.contains(where: {
-            if case .code = $0 { return true }
+            if case .code = $0 {
+                return true
+            }
             return false
         }) {
             return "Code"
         }
         if blocks.contains(where: {
-            if case .heading = $0 { return true }
+            if case .heading = $0 {
+                return true
+            }
             return false
         }) || blocks.count > 1 {
             return "Rich text"
         }
         if let first = blocks.first {
             switch first {
-            case .paragraph(let text):
+            case let .paragraph(text):
                 if text.contains("http://") || text.contains("https://") {
                     return "Link"
                 }
@@ -51,7 +57,7 @@ struct MarkdownDocument {
 
     var firstImagePath: String? {
         for block in blocks {
-            if case .image(let path, _) = block {
+            if case let .image(path, _) = block {
                 return path
             }
         }
@@ -124,7 +130,9 @@ struct MarkdownDocument {
                     codeLines.append(lines[index])
                     index += 1
                 }
-                if index < lines.count { index += 1 }
+                if index < lines.count {
+                    index += 1
+                }
                 blocks.append(.code(codeLines.joined(separator: "\n")))
                 continue
             }
@@ -143,7 +151,9 @@ struct MarkdownDocument {
                     let current = lines[index].trimmingCharacters(in: .whitespaces)
                     if current.hasPrefix(">") {
                         let content = current.dropFirst().trimmingCharacters(in: .whitespaces)
-                        quoteLines.append(content.hasPrefix(">") ? String(content.dropFirst()).trimmingCharacters(in: .whitespaces) : content)
+                        quoteLines
+                            .append(content.hasPrefix(">") ? String(content.dropFirst())
+                                .trimmingCharacters(in: .whitespaces) : content)
                         index += 1
                     } else {
                         break
@@ -225,7 +235,8 @@ struct MarkdownDocument {
                     || next.hasPrefix("|")
                     || numberedListItem(from: next) != nil
                     || parseImageLine(next) != nil
-                    || next == "---" {
+                    || next == "---"
+                {
                     break
                 }
                 paragraphLines.append(next)
@@ -253,13 +264,14 @@ struct MarkdownDocument {
         guard line.hasPrefix("!["),
               let closeBracket = line.firstIndex(of: "]"),
               let openParen = line[closeBracket...].firstIndex(of: "("),
-              let closeParen = line[openParen...].firstIndex(of: ")") else {
+              let closeParen = line[openParen...].firstIndex(of: ")")
+        else {
             return nil
         }
 
-        let alt = String(line[line.index(line.startIndex, offsetBy: 2)..<closeBracket])
+        let alt = String(line[line.index(line.startIndex, offsetBy: 2) ..< closeBracket])
         let pathStart = line.index(after: openParen)
-        let path = String(line[pathStart..<closeParen])
+        let path = String(line[pathStart ..< closeParen])
         return .image(relativePath: path, alt: alt)
     }
 }

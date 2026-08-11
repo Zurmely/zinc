@@ -18,18 +18,18 @@ struct MarkdownPreviewView: View {
     @ViewBuilder
     private func blockView(_ block: MarkdownDocument.Block) -> some View {
         switch block {
-        case .heading(let level, let text):
+        case let .heading(level, text):
             Text(MarkdownInline.attributed(text))
                 .font(headingFont(level: level))
                 .fontWeight(.semibold)
                 .fixedSize(horizontal: false, vertical: true)
 
-        case .paragraph(let text):
+        case let .paragraph(text):
             Text(MarkdownInline.attributed(text))
                 .font(.body)
                 .fixedSize(horizontal: false, vertical: true)
 
-        case .bullet(let items):
+        case let .bullet(items):
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                     HStack(alignment: .top, spacing: 8) {
@@ -40,7 +40,7 @@ struct MarkdownPreviewView: View {
                 }
             }
 
-        case .numbered(let items):
+        case let .numbered(items):
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(Array(items.enumerated()), id: \.offset) { index, item in
                     HStack(alignment: .top, spacing: 8) {
@@ -52,7 +52,7 @@ struct MarkdownPreviewView: View {
                 }
             }
 
-        case .quote(let text):
+        case let .quote(text):
             HStack(alignment: .top, spacing: 10) {
                 Rectangle()
                     .fill(Color.secondary.opacity(0.4))
@@ -63,7 +63,7 @@ struct MarkdownPreviewView: View {
             }
             .padding(.vertical, 2)
 
-        case .code(let text):
+        case let .code(text):
             ScrollView(.horizontal, showsIndicators: false) {
                 Text(text)
                     .font(.system(.body, design: .monospaced))
@@ -73,7 +73,7 @@ struct MarkdownPreviewView: View {
             .background(Color.primary.opacity(0.06))
             .clipShape(RoundedRectangle(cornerRadius: 8))
 
-        case .table(let rows):
+        case let .table(rows):
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { rowIndex, row in
                     HStack(spacing: 0) {
@@ -97,7 +97,7 @@ struct MarkdownPreviewView: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: 8))
 
-        case .image(let relativePath, let alt):
+        case let .image(relativePath, alt):
             if let imageURL = resolvedImageURL(relativePath: relativePath) {
                 AsyncMarkdownImageView(
                     url: imageURL,
@@ -117,10 +117,10 @@ struct MarkdownPreviewView: View {
 
     private func headingFont(level: Int) -> Font {
         switch level {
-        case 1: return .title2
-        case 2: return .title3
-        case 3: return .headline
-        default: return .subheadline
+        case 1: .title2
+        case 2: .title3
+        case 3: .headline
+        default: .subheadline
         }
     }
 

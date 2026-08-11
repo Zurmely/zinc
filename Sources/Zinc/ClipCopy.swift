@@ -46,7 +46,8 @@ enum ClipCopy {
         guard let path = clip.markdownPath else { return nil }
         let markdownURL = VaultSettings.resolveMarkdownURL(path)
         guard FileManager.default.fileExists(atPath: markdownURL.path),
-              let contents = try? String(contentsOf: markdownURL, encoding: .utf8) else {
+              let contents = try? String(contentsOf: markdownURL, encoding: .utf8)
+        else {
             return nil
         }
 
@@ -75,7 +76,9 @@ enum ClipCopy {
         // Never put placeholder-only strings on the clipboard.
         let safeString: String? = {
             guard !stringPayload.isEmpty else { return nil }
-            if Self.placeholderTexts.contains(stringPayload) { return nil }
+            if Self.placeholderTexts.contains(stringPayload) {
+                return nil
+            }
             return stringPayload
         }()
 
@@ -108,7 +111,8 @@ enum ClipCopy {
         guard let path = clip.markdownPath else { return nil }
         let fileURL = VaultSettings.resolveMarkdownURL(path)
         guard FileManager.default.fileExists(atPath: fileURL.path),
-              let contents = try? String(contentsOf: fileURL, encoding: .utf8) else {
+              let contents = try? String(contentsOf: fileURL, encoding: .utf8)
+        else {
             return nil
         }
         let body = MarkdownDocument.body(from: contents)

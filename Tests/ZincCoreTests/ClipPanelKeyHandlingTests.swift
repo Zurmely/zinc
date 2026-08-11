@@ -56,7 +56,7 @@ final class ClipPanelKeyHandlingTests: XCTestCase {
 
         vm.moveFocus(by: 2, in: clips, extending: true)
         XCTAssertEqual(vm.focusedIndex, 3)
-        XCTAssertEqual(vm.selectedIDs, Set(clips[1...3].map(\.id)))
+        XCTAssertEqual(vm.selectedIDs, Set(clips[1 ... 3].map(\.id)))
     }
 
     @MainActor
@@ -117,7 +117,7 @@ final class ClipPanelKeyHandlingTests: XCTestCase {
 
     func testClampHoldDurationAndDoubleTapWindow() {
         XCTAssertEqual(ShiftFilterSettings.clampHoldDuration(0), ShiftFilterSettings.minHoldDurationMs)
-        XCTAssertEqual(ShiftFilterSettings.clampHoldDuration(10_000), ShiftFilterSettings.maxHoldDurationMs)
+        XCTAssertEqual(ShiftFilterSettings.clampHoldDuration(10000), ShiftFilterSettings.maxHoldDurationMs)
         XCTAssertEqual(
             ShiftFilterSettings.clampHoldDuration(ShiftFilterSettings.defaultMaxHoldDurationMs),
             ShiftFilterSettings.defaultMaxHoldDurationMs
@@ -128,7 +128,7 @@ final class ClipPanelKeyHandlingTests: XCTestCase {
             ShiftFilterSettings.minDoubleTapWindowMs
         )
         XCTAssertEqual(
-            ShiftFilterSettings.clampDoubleTapWindow(10_000),
+            ShiftFilterSettings.clampDoubleTapWindow(10000),
             ShiftFilterSettings.maxDoubleTapWindowMs
         )
     }

@@ -137,8 +137,8 @@ final class ClipPanelController: NSWindowController, NSWindowDelegate {
             return
         }
         DispatchQueue.main.async { [weak self] in
-            guard let self, let window = self.window, !window.isKeyWindow, window.isVisible else { return }
-            self.closePanel()
+            guard let self, let window, !window.isKeyWindow, window.isVisible else { return }
+            closePanel()
         }
     }
 
@@ -180,7 +180,7 @@ final class ClipPanelController: NSWindowController, NSWindowDelegate {
         removeKeyMonitor()
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
-            return self.viewModel.handleKeyEvent(event) ? nil : event
+            return viewModel.handleKeyEvent(event) ? nil : event
         }
     }
 
@@ -310,14 +310,14 @@ final class ClipPanelViewModel: ObservableObject {
                 isDetailExpanded.toggle()
             }
             return true
-        case .moveFocus(let delta, let extending):
+        case let .moveFocus(delta, extending):
             moveFocus(by: delta, in: clips, extending: extending)
             return true
-        case .jumpToEdge(let first, let extending):
+        case let .jumpToEdge(first, extending):
             let index = first ? 0 : max(clips.count - 1, 0)
             moveFocus(to: index, in: clips, extending: extending)
             return true
-        case .copy(let plainText):
+        case let .copy(plainText):
             let format: ClipCopyFormat = plainText ? .plainText : .markdown
             copySelectedAndClose(clips: clips, format: format)
             return true
@@ -356,8 +356,8 @@ final class ClipPanelViewModel: ObservableObject {
         debounceTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: Self.searchDebounceNanoseconds)
             guard let self, !Task.isCancelled else { return }
-            self.debouncedQuery = trimmed
-            self.recomputeFilteredClips()
+            debouncedQuery = trimmed
+            recomputeFilteredClips()
         }
     }
 
@@ -400,8 +400,8 @@ final class ClipPanelViewModel: ObservableObject {
             let searched = await Task.detached(priority: .userInitiated) {
                 ClipSearch.filter(clips, query: query)
             }.value
-            guard let self, !Task.isCancelled, generation == self.filterGeneration else { return }
-            self.filteredClips = applyFacetFilters(searched)
+            guard let self, !Task.isCancelled, generation == filterGeneration else { return }
+            filteredClips = applyFacetFilters(searched)
         }
     }
 
@@ -480,7 +480,7 @@ final class ClipPanelViewModel: ObservableObject {
         guard !clips.isEmpty else { return }
         let lo = max(0, min(from, to))
         let hi = min(clips.count - 1, max(from, to))
-        selectedIDs = Set(clips[lo...hi].map(\.id))
+        selectedIDs = Set(clips[lo ... hi].map(\.id))
     }
 
     func copySelectedAndClose(
@@ -573,5 +573,7 @@ final class ClipPanelViewModel: ObservableObject {
 /// Lets empty panel chrome drag the window. Stock `NSHostingView` returns false for
 /// `mouseDownCanMoveWindow`, which is why `isMovableByWindowBackground` alone fails.
 private final class MovableHostingView<Content: View>: NSHostingView<Content> {
-    override var mouseDownCanMoveWindow: Bool { true }
+    override var mouseDownCanMoveWindow: Bool {
+        true
+    }
 }

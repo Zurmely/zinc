@@ -13,9 +13,10 @@ final class ClipPinTests: XCTestCase {
           "appName": "Safari",
           "bundleID": "com.apple.Safari"
         }]
-        """.data(using: .utf8)!
+        """
+        let jsonData = Data(json.utf8)
 
-        let clips = try ClipCodec.decode(json)
+        let clips = try ClipCodec.decode(jsonData)
         XCTAssertEqual(clips.count, 1)
         XCTAssertFalse(clips[0].isPinned)
     }

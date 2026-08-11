@@ -6,7 +6,7 @@ struct ClipListView: View {
 
     var body: some View {
         Group {
-            if store.isLoading && store.clips.isEmpty {
+            if store.isLoading, store.clips.isEmpty {
                 ProgressView("Syncing clips…")
             } else if let message = store.emptyMessage {
                 ContentUnavailableView {

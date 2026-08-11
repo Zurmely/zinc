@@ -29,9 +29,17 @@ public enum BrowserSupport {
             dialect: .safari
         ),
         BrowserDefinition(bundleID: "com.google.Chrome", applicationName: "Google Chrome", dialect: .chromium),
-        BrowserDefinition(bundleID: "com.google.Chrome.beta", applicationName: "Google Chrome Beta", dialect: .chromium),
+        BrowserDefinition(
+            bundleID: "com.google.Chrome.beta",
+            applicationName: "Google Chrome Beta",
+            dialect: .chromium
+        ),
         BrowserDefinition(bundleID: "com.google.Chrome.dev", applicationName: "Google Chrome Dev", dialect: .chromium),
-        BrowserDefinition(bundleID: "com.google.Chrome.canary", applicationName: "Google Chrome Canary", dialect: .chromium),
+        BrowserDefinition(
+            bundleID: "com.google.Chrome.canary",
+            applicationName: "Google Chrome Canary",
+            dialect: .chromium
+        ),
         BrowserDefinition(bundleID: "com.brave.Browser", applicationName: "Brave Browser", dialect: .chromium),
         BrowserDefinition(bundleID: "com.vivaldi.Vivaldi", applicationName: "Vivaldi", dialect: .chromium),
         BrowserDefinition(bundleID: "com.operasoftware.Opera", applicationName: "Opera", dialect: .chromium),
@@ -63,7 +71,7 @@ public enum BrowserSupport {
     public static func appleScript(for browser: BrowserDefinition) -> String {
         switch browser.dialect {
         case .safari:
-            return """
+            """
             tell application "\(browser.applicationName)"
                 if (count of windows) = 0 then return ""
                 set theDoc to current tab of front window
@@ -71,7 +79,7 @@ public enum BrowserSupport {
             end tell
             """
         case .chromium:
-            return """
+            """
             tell application "\(browser.applicationName)"
                 if (count of windows) = 0 then return ""
                 set theTab to active tab of front window

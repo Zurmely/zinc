@@ -56,14 +56,16 @@ enum ZincLogger {
         if fileManager.fileExists(atPath: logFileURL.path),
            let attributes = try? fileManager.attributesOfItem(atPath: logFileURL.path),
            let size = attributes[.size] as? Int,
-           size + data.count > maxLogFileBytes {
+           size + data.count > maxLogFileBytes
+        {
             let rotatedURL = dir.appendingPathComponent("debug.log.1")
             try? fileManager.removeItem(at: rotatedURL)
             try? fileManager.moveItem(at: logFileURL, to: rotatedURL)
         }
 
         if fileManager.fileExists(atPath: logFileURL.path),
-           let handle = try? FileHandle(forWritingTo: logFileURL) {
+           let handle = try? FileHandle(forWritingTo: logFileURL)
+        {
             defer { try? handle.close() }
             _ = try? handle.seekToEnd()
             try? handle.write(contentsOf: data)

@@ -14,7 +14,7 @@ final class ClipIndexIOTests: XCTestCase {
 
     func testRetentionByCountKeepsNewest() {
         let now = Date()
-        let clips = (0..<5).map { index in
+        let clips = (0 ..< 5).map { index in
             Clip(
                 text: "c\(index)",
                 savedAt: now.addingTimeInterval(TimeInterval(-index)),

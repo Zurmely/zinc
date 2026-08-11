@@ -37,7 +37,10 @@ final class ClipStore: ObservableObject {
     private(set) var pendingRecovery: ClipIndexRecoveryOffer?
 
     private let indexFile: ClipIndexFile
-    private var fileURL: URL { indexFile.fileURL }
+    private var fileURL: URL {
+        indexFile.fileURL
+    }
+
     private let syncSettings = SyncSettings.shared
     private let retentionSettings = RetentionSettings.shared
     private var isApplyingRemoteChanges = false
@@ -232,28 +235,28 @@ final class ClipStore: ObservableObject {
             var changed = false
             for index in clips.indices {
                 guard let stored = clips[index].markdownPath else { continue }
-                let resolved: URL
-                if VaultPathSafety.isAbsolutePath(stored) {
-                    resolved = URL(fileURLWithPath: stored).standardizedFileURL
+                let resolved: URL = if VaultPathSafety.isAbsolutePath(stored) {
+                    URL(fileURLWithPath: stored).standardizedFileURL
                 } else {
-                    resolved = VaultPathSafety.resolveMarkdownURL(stored, vaultRoot: oldRoot)
+                    VaultPathSafety.resolveMarkdownURL(stored, vaultRoot: oldRoot)
                 }
 
-                let updated: String
-                if didMigrate {
+                let updated: String = if didMigrate {
                     if let relative = VaultPathSafety.relativePath(of: resolved, to: oldRoot), !relative.isEmpty {
-                        updated = relative
-                    } else if let relative = VaultPathSafety.relativePath(of: resolved, to: newRoot), !relative.isEmpty {
-                        updated = relative
+                        relative
+                    } else if let relative = VaultPathSafety.relativePath(of: resolved, to: newRoot),
+                              !relative.isEmpty
+                    {
+                        relative
                     } else {
-                        updated = resolved.path
+                        resolved.path
                     }
                 } else if VaultPathSafety.contains(resolved, vaultRoot: oldRoot) {
-                    updated = resolved.path
+                    resolved.path
                 } else if let relative = VaultPathSafety.relativePath(of: resolved, to: newRoot), !relative.isEmpty {
-                    updated = relative
+                    relative
                 } else {
-                    updated = resolved.path
+                    resolved.path
                 }
 
                 if clips[index].markdownPath != updated {
@@ -309,7 +312,8 @@ final class ClipStore: ObservableObject {
     /// Best-effort plain text for pasteboard copy. Prefers vault body when index text is truncated.
     func plainTextForCopy(_ clip: Clip) -> String {
         if clip.text.count >= ClipIndexIO.maxIndexTextCount,
-           let path = clip.markdownPath {
+           let path = clip.markdownPath
+        {
             let fileURL = VaultSettings.resolveMarkdownURL(path)
             if let contents = try? String(contentsOf: fileURL, encoding: .utf8) {
                 return Self.markdownBody(from: contents)
@@ -417,7 +421,6 @@ final class ClipStore: ObservableObject {
         return clips.count
     }
 
-
     func exportArchive(to destinationZIP: URL) throws {
         try VaultArchive.export(
             indexURL: fileURL,
@@ -439,7 +442,6 @@ final class ClipStore: ObservableObject {
         return imported.count
     }
 
-
     /// Clears the recovery offer without restoring — user chose to start empty.
     /// The quarantined corrupt file is left untouched on disk.
     func dismissRecoveryOffer() {
@@ -450,9 +452,9 @@ final class ClipStore: ObservableObject {
         switch indexFile.load() {
         case .missing:
             clips = []
-        case .loaded(let loaded):
+        case let .loaded(loaded):
             clips = loaded
-        case .corrupt(let preservedURL):
+        case let .corrupt(preservedURL):
             ErrorReporter.log(
                 .indexLoadFailed(
                     message: "Corrupt clip index preserved at \(preservedURL.path)"
@@ -505,18 +507,18 @@ final class ClipStore: ObservableObject {
         let snapshot = clips.map(ClipIndexIO.clipWithBoundedText)
         saveQueue.async { [weak self] in
             guard let self else { return }
-            self.pendingSaveSnapshot = snapshot
-            self.saveWorkItem?.cancel()
+            pendingSaveSnapshot = snapshot
+            saveWorkItem?.cancel()
             let work = DispatchWorkItem { [weak self] in
                 guard let self else { return }
-                guard let pending = self.pendingSaveSnapshot else { return }
-                self.pendingSaveSnapshot = nil
-                self.saveWorkItem = nil
-                self.persist(pending)
+                guard let pending = pendingSaveSnapshot else { return }
+                pendingSaveSnapshot = nil
+                saveWorkItem = nil
+                persist(pending)
             }
-            self.saveWorkItem = work
-            self.saveQueue.asyncAfter(
-                deadline: .now() + .nanoseconds(Int(self.saveDebounceNanoseconds)),
+            saveWorkItem = work
+            saveQueue.asyncAfter(
+                deadline: .now() + .nanoseconds(Int(saveDebounceNanoseconds)),
                 execute: work
             )
         }

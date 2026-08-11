@@ -43,7 +43,7 @@ final class LaunchAtLoginController: ObservableObject {
                 try SMAppService.mainApp.unregister()
             }
             refresh()
-            if enabled && status == .requiresApproval {
+            if enabled, status == .requiresApproval {
                 showRequiresApprovalAlert()
             }
         } catch {

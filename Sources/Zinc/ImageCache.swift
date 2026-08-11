@@ -10,11 +10,10 @@ enum AppIconCache {
             return cached
         }
 
-        let image: NSImage
-        if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
-            image = NSWorkspace.shared.icon(forFile: appURL.path)
+        let image: NSImage = if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
+            NSWorkspace.shared.icon(forFile: appURL.path)
         } else {
-            image = NSImage(systemSymbolName: "app", accessibilityDescription: nil) ?? NSImage()
+            NSImage(systemSymbolName: "app", accessibilityDescription: nil) ?? NSImage()
         }
         cache.setObject(image, forKey: key)
         return image
@@ -47,12 +46,12 @@ enum ImageThumbnailCache {
     }
 
     private static func cacheKey(for url: URL, maxPixelSize: CGFloat) -> NSString {
-        let mtime: String
-        if let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
-           let modDate = attrs[.modificationDate] as? Date {
-            mtime = String(modDate.timeIntervalSince1970)
+        let mtime = if let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+                       let modDate = attrs[.modificationDate] as? Date
+        {
+            String(modDate.timeIntervalSince1970)
         } else {
-            mtime = "0"
+            "0"
         }
         return "\(url.path)|\(mtime)|\(Int(maxPixelSize))" as NSString
     }
@@ -64,7 +63,8 @@ enum ImageThumbnailCache {
             kCGImageSourceCreateThumbnailWithTransform: true,
         ]
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+              let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+        else {
             return nil
         }
         let size = NSSize(width: cgImage.width, height: cgImage.height)

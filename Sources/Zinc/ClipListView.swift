@@ -144,7 +144,7 @@ struct ClipListView: View {
                     }
                 }
 
-                if !availableAppFilters.isEmpty && !availableContentTypeFilters.isEmpty {
+                if !availableAppFilters.isEmpty, !availableContentTypeFilters.isEmpty {
                     Rectangle()
                         .fill(Color.primary.opacity(0.12))
                         .frame(width: 1, height: 16)
@@ -172,11 +172,10 @@ struct ClipListView: View {
         let query = viewModel.searchText
         guard isFiltering else { return query }
         let count = filteredClips.count
-        let countPhrase: String
-        if count == 0 {
-            countPhrase = "no matching clips"
+        let countPhrase = if count == 0 {
+            "no matching clips"
         } else {
-            countPhrase = "\(count) \(count == 1 ? "clip" : "clips")"
+            "\(count) \(count == 1 ? "clip" : "clips")"
         }
         if query.isEmpty {
             return countPhrase
@@ -184,13 +183,12 @@ struct ClipListView: View {
         return "\(query), \(countPhrase)"
     }
 
+    @ViewBuilder
     private var emptyState: some View {
-        Group {
-            if store.clips.isEmpty && shiftMonitor.isBlockedByAccessibility {
-                accessibilityEmptyState
-            } else {
-                defaultEmptyState
-            }
+        if store.clips.isEmpty, shiftMonitor.isBlockedByAccessibility {
+            accessibilityEmptyState
+        } else {
+            defaultEmptyState
         }
     }
 
@@ -464,13 +462,12 @@ struct ClipListView: View {
     private func announceFilteredResultCount() {
         guard isFiltering else { return }
         let count = filteredClips.count
-        let message: String
-        if count == 0 {
-            message = "No matching clips"
+        let message = if count == 0 {
+            "No matching clips"
         } else if count == 1 {
-            message = "1 clip"
+            "1 clip"
         } else {
-            message = "\(count) clips"
+            "\(count) clips"
         }
         AccessibilityNotification.Announcement(message).post()
     }
@@ -548,7 +545,7 @@ private struct ShortcutHint: Identifiable {
     let label: String
 
     init(keys: [String], label: String) {
-        self.id = keys.joined(separator: "+") + "|" + label
+        id = keys.joined(separator: "+") + "|" + label
         self.keys = keys
         self.label = label
     }
@@ -585,14 +582,14 @@ private struct KeyCap: View {
 
     static func spokenName(for key: String) -> String {
         switch key {
-        case "⌘": return "Command"
-        case "⌫": return "Delete"
-        case "↵": return "Return"
-        case "esc": return "Escape"
-        case "↑": return "Up Arrow"
-        case "↓": return "Down Arrow"
-        case "tab": return "Tab"
-        default: return key
+        case "⌘": "Command"
+        case "⌫": "Delete"
+        case "↵": "Return"
+        case "esc": "Escape"
+        case "↑": "Up Arrow"
+        case "↓": "Down Arrow"
+        case "tab": "Tab"
+        default: key
         }
     }
 }
@@ -692,7 +689,8 @@ private struct ClipRowView: View {
     @ViewBuilder
     private var thumbnail: some View {
         if let imagePath = document.firstImagePath,
-           let path = clip.markdownPath {
+           let path = clip.markdownPath
+        {
             AsyncThumbnailView(
                 url: thumbnailURL(relativePath: imagePath, markdownPath: path),
                 maxPixelSize: 72 * (NSScreen.main?.backingScaleFactor ?? 2.0)
@@ -714,23 +712,23 @@ private struct ClipRowView: View {
     private var rowPreviewText: AttributedString {
         for block in document.blocks {
             switch block {
-            case .heading(_, let text):
+            case let .heading(_, text):
                 return MarkdownInline.attributed(text)
-            case .paragraph(let text):
+            case let .paragraph(text):
                 return MarkdownInline.attributed(text)
-            case .bullet(let items):
+            case let .bullet(items):
                 if let first = items.first {
                     return MarkdownInline.attributed(first)
                 }
-            case .numbered(let items):
+            case let .numbered(items):
                 if let first = items.first {
                     return MarkdownInline.attributed(first)
                 }
-            case .quote(let text):
+            case let .quote(text):
                 return MarkdownInline.attributed(text)
-            case .code(let text):
+            case let .code(text):
                 return AttributedString(String(text.prefix(120)))
-            case .image(_, let alt):
+            case let .image(_, alt):
                 return AttributedString(alt.isEmpty ? "[Image]" : alt)
             default:
                 continue
@@ -739,15 +737,14 @@ private struct ClipRowView: View {
         return AttributedString(clip.preview)
     }
 
+    @ViewBuilder
     private var rowBackground: some View {
-        Group {
-            if isSelected {
-                Color.accentColor.opacity(0.15)
-            } else if isFocused {
-                Color.primary.opacity(0.08)
-            } else {
-                Color.clear
-            }
+        if isSelected {
+            Color.accentColor.opacity(0.15)
+        } else if isFocused {
+            Color.primary.opacity(0.08)
+        } else {
+            Color.clear
         }
     }
 }
@@ -790,7 +787,9 @@ private struct VisualEffectBackground: NSViewRepresentable {
 }
 
 private final class WindowBackgroundVisualEffectView: NSVisualEffectView {
-    override var mouseDownCanMoveWindow: Bool { true }
+    override var mouseDownCanMoveWindow: Bool {
+        true
+    }
 }
 
 private extension View {

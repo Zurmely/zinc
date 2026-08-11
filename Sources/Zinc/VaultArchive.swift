@@ -111,7 +111,8 @@ enum VaultArchive {
             let index = root.appendingPathComponent(indexFileName)
             let vault = root.appendingPathComponent(vaultFolderName, isDirectory: true)
             if fileManager.fileExists(atPath: index.path),
-               fileManager.fileExists(atPath: vault.path) {
+               fileManager.fileExists(atPath: vault.path)
+            {
                 return Payload(indexURL: index, vaultURL: vault)
             }
         }

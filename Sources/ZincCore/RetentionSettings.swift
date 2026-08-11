@@ -5,11 +5,11 @@ public final class RetentionSettings: ObservableObject {
     public static let shared = RetentionSettings()
 
     public static let minClipCount = 0
-    public static let maxClipCountLimit = 50_000
-    public static let defaultMaxClipCount = 2_000
+    public static let maxClipCountLimit = 50000
+    public static let defaultMaxClipCount = 2000
 
     public static let minAgeDays = 0
-    public static let maxAgeDaysLimit = 3_650
+    public static let maxAgeDaysLimit = 3650
     public static let defaultMaxAgeDays = 0
 
     private enum Keys {

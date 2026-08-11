@@ -4,6 +4,7 @@ import XCTest
 @testable import ZincLib
 
 final class FrontMatterTitleTests: XCTestCase {
+
     // MARK: - ZINC-021: emit-then-parse round-trip
 
     private let awkwardTitles: [(String, String)] = [

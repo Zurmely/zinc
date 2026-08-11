@@ -66,7 +66,8 @@ struct RichSelection {
     private static func readHTML(from pasteboard: NSPasteboard) -> String? {
         // Prefer raw bytes decoded as UTF-8 so we don't inherit a Latin-1 misread.
         if let data = pasteboard.data(forType: .html), !data.isEmpty,
-           let html = decodeHTMLData(data), !html.isEmpty {
+           let html = decodeHTMLData(data), !html.isEmpty
+        {
             return html
         }
 
@@ -81,7 +82,8 @@ struct RichSelection {
                documentAttributes: [.documentType: NSAttributedString.DocumentType.html]
            ),
            let html = String(data: htmlData, encoding: .utf8),
-           !html.isEmpty {
+           !html.isEmpty
+        {
             return html
         }
 
@@ -92,7 +94,8 @@ struct RichSelection {
                documentAttributes: [.documentType: NSAttributedString.DocumentType.html]
            ),
            let html = String(data: htmlData, encoding: .utf8),
-           !html.isEmpty {
+           !html.isEmpty
+        {
             return html
         }
 

@@ -41,7 +41,9 @@ final class ShiftShiftMonitor: ObservableObject {
 
     private var wasWaitingForPermission = false
 
-    private var settings: ShiftFilterSettings { .shared }
+    private var settings: ShiftFilterSettings {
+        .shared
+    }
 
     private init() {}
 
@@ -225,19 +227,22 @@ final class ShiftShiftMonitor: ObservableObject {
         }
         guard accessibilityPollTimer == nil else { return }
 
-        let interval = min(max(accessibilityBackoffInterval, accessibilityFastPollInterval), accessibilitySlowPollInterval)
+        let interval = min(
+            max(accessibilityBackoffInterval, accessibilityFastPollInterval),
+            accessibilitySlowPollInterval
+        )
         accessibilityPollTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: false) { [weak self] _ in
             guard let self else { return }
-            self.accessibilityPollTimer = nil
+            accessibilityPollTimer = nil
             if Permissions.isAccessibilityTrusted {
-                self.refreshAccessibilityState(resetBackoff: false)
+                refreshAccessibilityState(resetBackoff: false)
                 return
             }
-            self.accessibilityBackoffInterval = min(
-                self.accessibilityBackoffInterval * 2,
-                self.accessibilitySlowPollInterval
+            accessibilityBackoffInterval = min(
+                accessibilityBackoffInterval * 2,
+                accessibilitySlowPollInterval
             )
-            self.scheduleAccessibilityBackoffPoll()
+            scheduleAccessibilityBackoffPoll()
         }
     }
 
@@ -286,7 +291,7 @@ final class ShiftShiftMonitor: ObservableObject {
         let isModifierEdge = isTriggerKey || (modifierDown != previousModifierDown)
 
         if !isModifierEdge {
-            if otherModifiers && (previousModifierDown || armedUntil != nil) {
+            if otherModifiers, previousModifierDown || armedUntil != nil {
                 cancelArm()
                 contaminated = true
             }
@@ -294,7 +299,7 @@ final class ShiftShiftMonitor: ObservableObject {
             return
         }
 
-        if modifierDown && !previousModifierDown {
+        if modifierDown, !previousModifierDown {
             modifierPressStartedAt = Date()
             contaminated = otherModifiers || shouldIgnoreForMouse() || settings.shouldSuppressDoubleShiftTrigger()
             if contaminated {
@@ -305,7 +310,7 @@ final class ShiftShiftMonitor: ObservableObject {
                 secondPressStarted = false
                 armedUntil = nil
             }
-        } else if !modifierDown && previousModifierDown {
+        } else if !modifierDown, previousModifierDown {
             let holdDuration = modifierPressStartedAt.map { Date().timeIntervalSince($0) } ?? 0
             modifierPressStartedAt = nil
 
@@ -377,7 +382,8 @@ final class ShiftShiftMonitor: ObservableObject {
                 }
 
                 if CaptureExclusions.shouldRefuseCapture(bundleID: context.bundleID)
-                    || self.settings.isExcluded(bundleID: context.bundleID) {
+                    || self.settings.isExcluded(bundleID: context.bundleID)
+                {
                     ZincLogger.info("capture skipped — source app excluded (\(context.bundleID))")
                     SaveHUD.showFailure()
                     return
@@ -393,17 +399,17 @@ final class ShiftShiftMonitor: ObservableObject {
                 )
 
                 switch ClipStore.shared.add(clip) {
-                case .added(let indexSaved):
+                case let .added(indexSaved):
                     MarkdownExporter.shared.export(selection: selection, clip: clip) { result in
                         switch result {
                         case .success:
                             guard indexSaved else { return }
                             SaveHUD.show(text: clip.preview, clipID: clip.id)
-                        case .failure(let error):
+                        case let .failure(error):
                             ErrorReporter.report(error)
                         }
                     }
-                case .deduplicated(let existingID):
+                case let .deduplicated(existingID):
                     SaveHUD.showAlreadySaved(text: clip.preview, clipID: existingID)
                 }
                 self.onDoubleShift?()

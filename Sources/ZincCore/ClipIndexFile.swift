@@ -28,8 +28,8 @@ public final class ClipIndexFile {
         now: @escaping () -> Date = Date.init
     ) {
         self.directoryURL = directoryURL
-        self.fileURL = directoryURL.appendingPathComponent(filename)
-        self.backupURL = directoryURL.appendingPathComponent("\(filename).bak")
+        fileURL = directoryURL.appendingPathComponent(filename)
+        backupURL = directoryURL.appendingPathComponent("\(filename).bak")
         self.fileManager = fileManager
         self.now = now
     }

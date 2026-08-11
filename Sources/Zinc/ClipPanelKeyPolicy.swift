@@ -64,7 +64,9 @@ enum ClipPanelKeyPolicy {
 
         if command, character == "c" {
             // Let the system copy a partial text selection (detail preview / search field).
-            if hasActiveTextSelection { return nil }
+            if hasActiveTextSelection {
+                return nil
+            }
             // ⌘C → Markdown; ⌘⇧C → plain text.
             return .copy(plainText: shift)
         }

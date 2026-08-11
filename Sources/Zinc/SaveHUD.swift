@@ -343,7 +343,7 @@ private final class HUDChrome {
 
         if shouldExpand, !reduceMotion {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { [weak self] in
-                guard let self, self.window.isVisible else { return }
+                guard let self, window.isVisible else { return }
 
                 NSAnimationContext.runAnimationGroup { context in
                     context.duration = 0.48
@@ -364,10 +364,10 @@ private final class HUDChrome {
         } else if showOpenHint, !shouldExpand {
             // Compact HUD with hint only — reveal after fade-in.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
-                guard let self, self.window.isVisible else { return }
+                guard let self, window.isVisible else { return }
                 let withHint = compactWidth + stackSpacing + hintWidth
                 if reduceMotion {
-                    self.applyExpandedLayout(
+                    applyExpandedLayout(
                         separatorWidth: 0,
                         previewWidth: 0,
                         hintWidth: hintWidth,
@@ -375,8 +375,8 @@ private final class HUDChrome {
                         showHint: true,
                         animated: false
                     )
-                    self.contentWidthConstraint.constant = withHint
-                    self.window.setFrame(framed(withHint), display: true)
+                    contentWidthConstraint.constant = withHint
+                    window.setFrame(framed(withHint), display: true)
                 } else {
                     NSAnimationContext.runAnimationGroup { context in
                         context.duration = 0.35
@@ -396,26 +396,25 @@ private final class HUDChrome {
             }
         }
 
-        let hold: TimeInterval
-        if shouldExpand {
-            hold = durationSeconds
+        let hold: TimeInterval = if shouldExpand {
+            durationSeconds
         } else {
-            hold = min(durationSeconds, 1.5)
+            min(durationSeconds, 1.5)
         }
 
         let work = DispatchWorkItem { [weak self] in
-            guard let self, self.window.isVisible else { return }
+            guard let self, window.isVisible else { return }
             if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-                self.window.orderOut(nil)
+                window.orderOut(nil)
                 return
             }
-            NSAnimationContext.runAnimationGroup({ context in
+            NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.28
                 context.timingFunction = CAMediaTimingFunction(name: .easeIn)
                 self.window.animator().alphaValue = 0
-            }, completionHandler: {
+            } completionHandler: {
                 self.window.orderOut(nil)
-            })
+            }
         }
         onScheduleDismiss(work)
         DispatchQueue.main.asyncAfter(deadline: .now() + hold, execute: work)
@@ -480,7 +479,12 @@ private final class HUDChrome {
         }
     }
 
-    private static func frame(for corner: HUDCorner, width: CGFloat, height: CGFloat, in screenFrame: NSRect) -> NSRect {
+    private static func frame(
+        for corner: HUDCorner,
+        width: CGFloat,
+        height: CGFloat,
+        in screenFrame: NSRect
+    ) -> NSRect {
         let margin: CGFloat = 52
         let sideMargin: CGFloat = 24
         let x: CGFloat
