@@ -34,5 +34,18 @@
     <string>Zinc needs access to save Markdown captures in the folder you choose.</string>
     <key>NSHumanReadableCopyright</key>
     <string>Copyright © 2026</string>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>com.zurmely.zinc.clip</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>zinc</string>
+            </array>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+        </dict>
+    </array>
 </dict>
 </plist>

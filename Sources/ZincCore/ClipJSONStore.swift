@@ -32,7 +32,7 @@ public final class ClipJSONStore: ObservableObject {
             }
         }
 
-        clips = byID.values.sorted { $0.savedAt > $1.savedAt }
+        clips = byID.values.sorted(by: Clip.displayOrder)
         save()
     }
 
@@ -64,7 +64,7 @@ public final class ClipJSONStore: ObservableObject {
         guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
         do {
             let data = try Data(contentsOf: fileURL)
-            clips = try ClipCodec.decode(data)
+            clips = try ClipCodec.decode(data).sorted(by: Clip.displayOrder)
         } catch {
             clips = []
         }

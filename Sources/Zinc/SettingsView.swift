@@ -49,10 +49,12 @@ struct SettingsView: View {
                 Spacer()
                 HotkeyRecorderButton()
             }
+            .accessibilityElement(children: .combine)
             Text("Opens the saved-clips panel from anywhere. If registration fails, another app may already use this shortcut.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityHidden(true)
         } header: {
             Text("Shortcuts")
         }
@@ -61,10 +63,12 @@ struct SettingsView: View {
     private var doubleTapSection: some View {
         Section {
             Toggle("Enable double-tap capture", isOn: $settings.doubleShiftEnabled)
+                .accessibilityHint("Quickly tap a modifier key twice to capture the current selection.")
             Text("Quickly tap a modifier key twice to capture the current selection.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityHidden(true)
 
             if settings.doubleShiftEnabled {
                 Picker("Trigger key", selection: $settings.triggerKey) {
@@ -82,6 +86,8 @@ struct SettingsView: View {
                         .monospacedDigit()
                         .frame(width: 72)
                         .focused($doubleTapWindowFocused)
+                        .accessibilityLabel("Double-tap window")
+                        .accessibilityValue("\(doubleTapWindowText) milliseconds")
                         .onSubmit { commitDoubleTapWindowText() }
                         .onChange(of: doubleTapWindowText) { _, newValue in
                             let filtered = newValue.filter(\.isNumber)
@@ -96,6 +102,7 @@ struct SettingsView: View {
                         }
                     Text("ms")
                         .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                 }
                 Slider(
                     value: Binding(
@@ -112,6 +119,7 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityHidden(true)
             }
         } header: {
             Text("Double-Tap Capture")
@@ -121,10 +129,12 @@ struct SettingsView: View {
     private var mouseSection: some View {
         Section {
             Toggle("Ignore Shift while a mouse button is held", isOn: $settings.ignoreMouseDown)
+                .accessibilityHint("Prevents false captures during Shift+drag resize in design tools like Figma.")
             Text("Prevents false captures during Shift+drag resize in design tools like Figma.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityHidden(true)
         } header: {
             Text("Mouse")
         }
@@ -133,10 +143,12 @@ struct SettingsView: View {
     private var holdDurationSection: some View {
         Section {
             Toggle("Require short modifier taps", isOn: $settings.requireShortTaps)
+                .accessibilityHint("Longer holds will not arm double-tap capture.")
             Text("Longer holds (for example constraining proportions) will not arm double-tap capture.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityHidden(true)
 
             if settings.requireShortTaps {
                 HStack(spacing: 6) {
@@ -148,6 +160,8 @@ struct SettingsView: View {
                         .monospacedDigit()
                         .frame(width: 72)
                         .focused($holdDurationFocused)
+                        .accessibilityLabel("Max hold")
+                        .accessibilityValue("\(holdDurationText) milliseconds")
                         .onSubmit { commitHoldDurationText() }
                         .onChange(of: holdDurationText) { _, newValue in
                             let filtered = newValue.filter(\.isNumber)
@@ -162,6 +176,7 @@ struct SettingsView: View {
                         }
                     Text("ms")
                         .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                 }
                 Slider(
                     value: Binding(
@@ -192,6 +207,7 @@ struct SettingsView: View {
                             Image(nsImage: settings.appIcon(for: bundleID))
                                 .resizable()
                                 .frame(width: 24, height: 24)
+                                .accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(settings.displayName(for: bundleID))
                                 Text(bundleID)
@@ -200,6 +216,8 @@ struct SettingsView: View {
                                     .lineLimit(1)
                             }
                         }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel("\(settings.displayName(for: bundleID)), \(bundleID)")
                         .tag(bundleID)
                     }
                 }
@@ -231,10 +249,12 @@ struct SettingsView: View {
     private var exportSection: some View {
         Section {
             Toggle("Download remote images", isOn: $exportSettings.downloadRemoteImages)
+                .accessibilityHint("Fetches HTTP images from captured HTML and saves them locally. Off by default for privacy.")
             Text("When enabled, Zinc fetches HTTP(S) images referenced in captured HTML and saves them locally. Off by default for privacy.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityHidden(true)
         } header: {
             Text("Export")
         }
@@ -246,10 +266,12 @@ struct SettingsView: View {
                 get: { ZincLogger.fileLoggingEnabled },
                 set: { ZincLogger.fileLoggingEnabled = $0 }
             ))
+            .accessibilityHint("When enabled, logs are written asynchronously with rotation.")
             Text("Off by default. When enabled, logs are written asynchronously with rotation (~1 MB).")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityHidden(true)
         } header: {
             Text("Diagnostics")
         }
@@ -313,6 +335,13 @@ private struct HotkeyRecorderButton: View {
             }
         }
         .buttonStyle(.bordered)
+        .accessibilityLabel("Show clip panel shortcut")
+        .accessibilityValue(
+            recorder.isRecording
+                ? "Recording, press a shortcut"
+                : shortcutSettings.panelHotKey.displayString
+        )
+        .accessibilityHint("Records a new global shortcut for opening the clip panel")
         .onDisappear {
             recorder.stopRecording()
         }

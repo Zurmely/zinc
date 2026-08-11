@@ -7,6 +7,8 @@ struct ClipListView: View {
     @ObservedObject private var store = ClipStore.shared
     @ObservedObject private var previewStore = MarkdownPreviewStore.shared
     @FocusState private var searchFocused: Bool
+    @AccessibilityFocusState private var voFocusedClipID: UUID?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("zinc.shortcutsHelpExpanded") private var shortcutsHelpExpanded = false
 
     private var filteredClips: [Clip] {
@@ -17,9 +19,18 @@ struct ClipListView: View {
         viewModel.clipAtFocusedIndex(in: filteredClips)
     }
 
+    private var isFiltering: Bool {
+        !viewModel.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !viewModel.selectedAppFilters.isEmpty
+            || !viewModel.selectedContentTypeFilters.isEmpty
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             searchBar
+            if !availableAppFilters.isEmpty || !availableContentTypeFilters.isEmpty {
+                filterChipBar
+            }
             Divider()
             if filteredClips.isEmpty {
                 emptyState
@@ -37,33 +48,57 @@ struct ClipListView: View {
             RoundedRectangle(cornerRadius: 12)
                 .stroke(Color.primary.opacity(0.12), lineWidth: 1)
         )
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Zinc clips")
         .onChange(of: viewModel.focusSearchToken) { _, _ in
             searchFocused = true
         }
         .onChange(of: viewModel.searchText) { _, _ in
             viewModel.focusedIndex = 0
+            announceFilteredResultCount()
         }
-        .onChange(of: viewModel.focusedIndex) { _, _ in
+        .onChange(of: viewModel.focusedIndex) { _, newIndex in
+            syncVoiceOverFocus(to: newIndex)
             if let clip = focusedClip {
                 previewStore.loadIfNeeded(for: clip)
             }
         }
+        .onChange(of: voFocusedClipID) { _, clipID in
+            guard let clipID,
+                  let index = filteredClips.firstIndex(where: { $0.id == clipID }),
+                  index != viewModel.focusedIndex
+            else { return }
+            viewModel.selectOnly(index: index, in: filteredClips)
+        }
         .onAppear {
             searchFocused = true
+            syncVoiceOverFocus(to: viewModel.focusedIndex)
             if let clip = focusedClip {
                 previewStore.loadIfNeeded(for: clip)
             }
         }
     }
 
+    private var availableAppFilters: [String] {
+        Array(Set(store.clips.map(\.appName))).sorted()
+    }
+
+    private var availableContentTypeFilters: [String] {
+        let labels = store.clips.map { previewStore.document(for: $0).contentTypeLabel }
+        return Array(Set(labels)).sorted()
+    }
+
     private var searchBar: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
             TextField("Search saved clips...", text: $viewModel.searchText)
                 .textFieldStyle(.plain)
-                .font(.system(size: 16))
+                .font(.title3)
                 .focused($searchFocused)
+                .accessibilityLabel("Search saved clips")
+                .accessibilityValue(searchAccessibilityValue)
                 .onSubmit {
                     viewModel.copySelectedAndClose(from: store, clips: filteredClips)
                 }
@@ -72,11 +107,65 @@ struct ClipListView: View {
         .padding(.vertical, 14)
     }
 
+    private var filterChipBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(availableAppFilters, id: \.self) { app in
+                    FilterChip(
+                        title: app,
+                        isSelected: viewModel.selectedAppFilters.contains(app)
+                    ) {
+                        viewModel.toggleAppFilter(app)
+                        announceFilteredResultCount()
+                    }
+                }
+
+                if !availableAppFilters.isEmpty && !availableContentTypeFilters.isEmpty {
+                    Rectangle()
+                        .fill(Color.primary.opacity(0.12))
+                        .frame(width: 1, height: 16)
+                        .padding(.horizontal, 2)
+                        .accessibilityHidden(true)
+                }
+
+                ForEach(availableContentTypeFilters, id: \.self) { type in
+                    FilterChip(
+                        title: type,
+                        isSelected: viewModel.selectedContentTypeFilters.contains(type)
+                    ) {
+                        viewModel.toggleContentTypeFilter(type)
+                        announceFilteredResultCount()
+                    }
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.bottom, 10)
+        }
+        .accessibilityLabel("Filters")
+    }
+
+    private var searchAccessibilityValue: String {
+        let query = viewModel.searchText
+        guard isFiltering else { return query }
+        let count = filteredClips.count
+        let countPhrase: String
+        if count == 0 {
+            countPhrase = "no matching clips"
+        } else {
+            countPhrase = "\(count) \(count == 1 ? "clip" : "clips")"
+        }
+        if query.isEmpty {
+            return countPhrase
+        }
+        return "\(query), \(countPhrase)"
+    }
+
     private var emptyState: some View {
         VStack(spacing: 8) {
             Image(systemName: "tray")
-                .font(.system(size: 28))
+                .font(.title)
                 .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
             Text(store.clips.isEmpty ? "No clips saved yet" : "No matching clips")
                 .font(.headline)
                 .foregroundStyle(.secondary)
@@ -87,9 +176,18 @@ struct ClipListView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding()
         .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(emptyStateAccessibilityLabel)
         .onTapGesture {
             searchFocused = true
         }
+    }
+
+    private var emptyStateAccessibilityLabel: String {
+        if store.clips.isEmpty {
+            return "No clips saved yet. Double-tap Shift to save a selection."
+        }
+        return "No matching clips for the current search."
     }
 
     private var splitContent: some View {
@@ -117,9 +215,24 @@ struct ClipListView: View {
                             clip: clip,
                             document: previewStore.document(for: clip),
                             isFocused: index == viewModel.focusedIndex,
-                            isSelected: viewModel.selectedIDs.contains(clip.id)
+                            isSelected: viewModel.selectedIDs.contains(clip.id),
+                            onTogglePin: {
+                                store.setPinned(!clip.isPinned, for: clip.id)
+                            },
+                            onActivate: {
+                                handleRowTap(clip: clip, index: index)
+                            },
+                            onCopy: {
+                                viewModel.selectOnly(index: index, in: filteredClips)
+                                viewModel.copySelectedAndClose(from: store, clips: filteredClips)
+                            },
+                            onDelete: {
+                                viewModel.selectOnly(index: index, in: filteredClips)
+                                viewModel.deleteSelected(from: store, clips: filteredClips)
+                            }
                         )
                         .id(clip.id)
+                        .accessibilityFocused($voFocusedClipID, equals: clip.id)
                         .task(id: clip.id) {
                             previewStore.loadIfNeeded(for: clip)
                         }
@@ -134,11 +247,10 @@ struct ClipListView: View {
                     }
                 }
             }
+            .accessibilityLabel("Clip list")
             .onChange(of: viewModel.focusedIndex) { _, newIndex in
                 guard filteredClips.indices.contains(newIndex) else { return }
-                withAnimation(.easeInOut(duration: 0.1)) {
-                    proxy.scrollTo(filteredClips[newIndex].id, anchor: .center)
-                }
+                scrollToFocusedClip(proxy: proxy, clipID: filteredClips[newIndex].id)
             }
         }
         .frame(maxHeight: .infinity)
@@ -147,7 +259,7 @@ struct ClipListView: View {
     private var footer: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                withAnimation(.easeInOut(duration: 0.15)) {
+                animateOptional(.easeInOut(duration: 0.15)) {
                     shortcutsHelpExpanded.toggle()
                 }
             } label: {
@@ -157,9 +269,10 @@ struct ClipListView: View {
                         .foregroundStyle(.secondary)
 
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 8, weight: .semibold))
+                        .font(.caption2.weight(.semibold))
                         .foregroundStyle(.tertiary)
                         .rotationEffect(.degrees(shortcutsHelpExpanded ? 90 : 0))
+                        .accessibilityHidden(true)
 
                     if !shortcutsHelpExpanded {
                         compactKeyPreview
@@ -178,6 +291,13 @@ struct ClipListView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Shortcuts")
+            .accessibilityValue(shortcutsHelpExpanded ? "Expanded" : "Collapsed")
+            .accessibilityHint(
+                shortcutsHelpExpanded
+                    ? "Collapse keyboard shortcut help"
+                    : "Expand keyboard shortcut help"
+            )
 
             if shortcutsHelpExpanded {
                 HStack(spacing: 10) {
@@ -190,12 +310,16 @@ struct ClipListView: View {
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel(hint.accessibilityLabel)
                     }
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 12)
                 .padding(.bottom, 6)
-                .transition(.opacity)
+                .transition(reduceMotion ? .identity : .opacity)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Keyboard shortcuts")
             }
         }
     }
@@ -209,6 +333,7 @@ struct ClipListView: View {
             }
         }
         .opacity(0.7)
+        .accessibilityHidden(true)
     }
 
     private var shortcutHints: [ShortcutHint] {
@@ -238,6 +363,78 @@ struct ClipListView: View {
             viewModel.selectOnly(index: index, in: filteredClips)
         }
     }
+
+    private func syncVoiceOverFocus(to index: Int) {
+        guard filteredClips.indices.contains(index) else { return }
+        let clipID = filteredClips[index].id
+        if voFocusedClipID != clipID {
+            voFocusedClipID = clipID
+        }
+    }
+
+    private func scrollToFocusedClip(proxy: ScrollViewProxy, clipID: UUID) {
+        if reduceMotion {
+            proxy.scrollTo(clipID, anchor: .center)
+        } else {
+            withAnimation(.easeInOut(duration: 0.1)) {
+                proxy.scrollTo(clipID, anchor: .center)
+            }
+        }
+    }
+
+    private func animateOptional(_ animation: Animation, _ body: () -> Void) {
+        if reduceMotion {
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction, body)
+        } else {
+            withAnimation(animation, body)
+        }
+    }
+
+    private func announceFilteredResultCount() {
+        guard isFiltering else { return }
+        let count = filteredClips.count
+        let message: String
+        if count == 0 {
+            message = "No matching clips"
+        } else if count == 1 {
+            message = "1 clip"
+        } else {
+            message = "\(count) clips"
+        }
+        AccessibilityNotification.Announcement(message).post()
+    }
+}
+
+private struct FilterChip: View {
+    let title: String
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(isSelected ? Color.accentColor : .secondary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(
+                    Capsule(style: .continuous)
+                        .fill(isSelected ? Color.accentColor.opacity(0.15) : Color.primary.opacity(0.06))
+                )
+                .overlay(
+                    Capsule(style: .continuous)
+                        .strokeBorder(
+                            isSelected ? Color.accentColor.opacity(0.35) : Color.primary.opacity(0.1),
+                            lineWidth: 1
+                        )
+                )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
 }
 
 private struct ShortcutHint: Identifiable {
@@ -250,6 +447,11 @@ private struct ShortcutHint: Identifiable {
         self.keys = keys
         self.label = label
     }
+
+    var accessibilityLabel: String {
+        let spokenKeys = keys.map(KeyCap.spokenName(for:)).joined(separator: " ")
+        return "\(spokenKeys), \(label)"
+    }
 }
 
 private struct KeyCap: View {
@@ -261,7 +463,7 @@ private struct KeyCap: View {
 
     var body: some View {
         Text(key)
-            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+            .font(.system(.caption, design: .monospaced).weight(.semibold))
             .foregroundStyle(.secondary)
             .padding(.horizontal, 5)
             .frame(minWidth: 18, minHeight: 18)
@@ -273,6 +475,20 @@ private struct KeyCap: View {
                 RoundedRectangle(cornerRadius: 4, style: .continuous)
                     .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
             )
+            .accessibilityLabel(Self.spokenName(for: key))
+    }
+
+    static func spokenName(for key: String) -> String {
+        switch key {
+        case "⌘": return "Command"
+        case "⌫": return "Delete"
+        case "↵": return "Return"
+        case "esc": return "Escape"
+        case "↑": return "Up Arrow"
+        case "↓": return "Down Arrow"
+        case "tab": return "Tab"
+        default: return key
+        }
     }
 }
 
@@ -281,12 +497,17 @@ private struct ClipRowView: View {
     let document: MarkdownDocument
     let isFocused: Bool
     let isSelected: Bool
+    let onTogglePin: () -> Void
+    let onActivate: () -> Void
+    let onCopy: () -> Void
+    let onDelete: () -> Void
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             thumbnail
                 .frame(width: 36, height: 36)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
@@ -294,14 +515,23 @@ private struct ClipRowView: View {
                         .font(.caption2.weight(.medium))
                         .foregroundStyle(.secondary)
                     Spacer(minLength: 0)
+                    Button(action: onTogglePin) {
+                        Image(systemName: clip.isPinned ? "pin.fill" : "pin")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(clip.isPinned ? Color.accentColor : Color.secondary.opacity(0.55))
+                    }
+                    .buttonStyle(.plain)
+                    .help(clip.isPinned ? "Unpin clip" : "Pin clip")
+                    .accessibilityLabel(clip.isPinned ? "Unpin" : "Pin")
                     if isSelected {
                         Image(systemName: "checkmark.circle.fill")
                             .foregroundStyle(Color.accentColor)
+                            .accessibilityHidden(true)
                     }
                 }
 
                 Text(rowPreviewText)
-                    .font(.system(size: 13))
+                    .font(.callout)
                     .lineLimit(3)
                     .foregroundStyle(.primary)
 
@@ -309,9 +539,11 @@ private struct ClipRowView: View {
                     Image(nsImage: AppIconCache.icon(forBundleID: clip.bundleID))
                         .resizable()
                         .frame(width: 12, height: 12)
+                        .accessibilityHidden(true)
                     Text(clip.contextLabel)
                         .lineLimit(1)
                     Text("·")
+                        .accessibilityHidden(true)
                     SavedAtText(date: clip.savedAt)
                 }
                 .font(.caption2)
@@ -321,6 +553,35 @@ private struct ClipRowView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .background(rowBackground)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(composedAccessibilityLabel)
+        .accessibilityAddTraits(rowTraits)
+        .accessibilityAction(named: Text(clip.isPinned ? "Unpin" : "Pin"), onTogglePin)
+        .accessibilityAction(named: Text("Copy"), onCopy)
+        .accessibilityAction(named: Text("Delete"), onDelete)
+        .accessibilityAction {
+            onActivate()
+        }
+    }
+
+    private var rowTraits: AccessibilityTraits {
+        if isSelected {
+            return [.isButton, .isSelected]
+        }
+        return .isButton
+    }
+
+    private var composedAccessibilityLabel: String {
+        let preview = plainPreviewText
+        let savedAt = SavedAtFormat.string(for: clip.savedAt)
+        let pinned = clip.isPinned ? "Pinned, " : ""
+        return "\(pinned)\(preview), \(clip.contextLabel), \(savedAt)"
+    }
+
+    private var plainPreviewText: String {
+        String(rowPreviewText.characters)
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     @ViewBuilder

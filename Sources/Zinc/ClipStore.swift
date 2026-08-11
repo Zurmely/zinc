@@ -43,14 +43,18 @@ final class ClipStore: ObservableObject {
             existing.savedAt = clip.savedAt
             existing.modifiedAt = clip.savedAt
             clips.insert(existing, at: 0)
+            clips.sort(by: Clip.displayOrder)
             save()
+            ClipSpotlightIndexer.index(existing)
             pushToCloudIfNeeded(save: [existing])
             NotificationCenter.default.post(name: .clipsDidChange, object: nil)
             return .deduplicated(existingID: existing.id)
         }
 
         clips.insert(clip, at: 0)
+        clips.sort(by: Clip.displayOrder)
         let indexSaved = save()
+        ClipSpotlightIndexer.index(clip)
         pushToCloudIfNeeded(save: [clip])
         NotificationCenter.default.post(name: .clipsDidChange, object: nil)
         return .added(indexSaved: indexSaved)
@@ -73,6 +77,7 @@ final class ClipStore: ObservableObject {
         guard clips.count < removed else { return }
         SystemSounds.playTrash()
         save()
+        ClipSpotlightIndexer.delete(ids: ids)
         MarkdownPreviewStore.shared.invalidate(ids: ids)
         VaultFileManager.trashInBackground(markdownPaths: paths)
         pushToCloudIfNeeded(delete: ids)
@@ -86,6 +91,7 @@ final class ClipStore: ObservableObject {
         clips.removeAll()
         SystemSounds.playTrash()
         save()
+        ClipSpotlightIndexer.deleteAll()
         MarkdownPreviewStore.shared.clear()
         VaultFileManager.trashInBackground(markdownPaths: paths)
         pushToCloudIfNeeded(delete: ids)
@@ -97,10 +103,33 @@ final class ClipStore: ObservableObject {
             guard let index = clips.firstIndex(where: { $0.id == id }) else { return }
             clips[index].markdownPath = path
             save()
+            ClipSpotlightIndexer.index(clips[index])
             // Export finishes after the clip is first shown as plain-text fallback —
             // invalidate and reload so the panel picks up the real markdown file.
             MarkdownPreviewStore.shared.invalidate(ids: [id])
             MarkdownPreviewStore.shared.loadIfNeeded(for: clips[index])
+            NotificationCenter.default.post(name: .clipsDidChange, object: nil)
+        }
+
+        if Thread.isMainThread {
+            apply()
+        } else {
+            DispatchQueue.main.async(execute: apply)
+        }
+    }
+
+    func setPinned(_ isPinned: Bool, for id: UUID) {
+        let apply = { [self] in
+            guard let index = clips.firstIndex(where: { $0.id == id }) else { return }
+            guard clips[index].isPinned != isPinned else { return }
+            clips[index].isPinned = isPinned
+            clips[index].modifiedAt = Date()
+            let updated = clips[index]
+            clips.sort(by: Clip.displayOrder)
+            save()
+            MarkdownExporter.shared.updatePinnedFrontMatter(for: updated)
+            ClipSpotlightIndexer.index(updated)
+            pushToCloudIfNeeded(save: [updated])
             NotificationCenter.default.post(name: .clipsDidChange, object: nil)
         }
 
@@ -216,8 +245,9 @@ final class ClipStore: ObservableObject {
             }
         }
 
-        clips = byID.values.sorted { $0.savedAt > $1.savedAt }
+        clips = byID.values.sorted(by: Clip.displayOrder)
         save()
+        ClipSpotlightIndexer.indexMany(upserts)
         NotificationCenter.default.post(name: .clipsDidChange, object: nil)
     }
 
@@ -232,6 +262,7 @@ final class ClipStore: ObservableObject {
         guard clips.count < before else { return }
 
         save()
+        ClipSpotlightIndexer.delete(ids: ids)
         MarkdownPreviewStore.shared.invalidate(ids: ids)
         VaultFileManager.trashInBackground(markdownPaths: paths)
         NotificationCenter.default.post(name: .clipsDidChange, object: nil)
@@ -241,7 +272,7 @@ final class ClipStore: ObservableObject {
         guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
         do {
             let data = try Data(contentsOf: fileURL)
-            clips = try ClipCodec.decode(data)
+            clips = try ClipCodec.decode(data).sorted(by: Clip.displayOrder)
         } catch {
             ErrorReporter.report(.indexLoadFailed(error), presentHUD: false)
             clips = []
