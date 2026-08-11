@@ -153,3 +153,11 @@ These protections apply at capture time so refused content is never written to `
 - Remote image downloads use a short timeout and fall back to the original URL on failure
 - iCloud sync requires a paid Apple Developer account and CloudKit container setup
 - The iOS app syncs clip metadata only (no Markdown vault or images on phone)
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for build, test, and signing setup. Notable changes are listed in [CHANGELOG.md](CHANGELOG.md).
+
+## License
+
+Zinc is released under the [MIT License](LICENSE).
