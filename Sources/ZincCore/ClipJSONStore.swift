@@ -72,13 +72,9 @@ public final class ClipJSONStore: ObservableObject {
 
     private func save() {
         do {
-            let data = try ClipCodec.encode(clips)
-            let tempURL = fileURL.appendingPathExtension("tmp")
-            try data.write(to: tempURL, options: .atomic)
-            if FileManager.default.fileExists(atPath: fileURL.path) {
-                try FileManager.default.removeItem(at: fileURL)
-            }
-            try FileManager.default.moveItem(at: tempURL, to: fileURL)
+            let bounded = clips.map(ClipIndexIO.clipWithBoundedText)
+            let data = try ClipCodec.encode(bounded)
+            try ClipIndexIO.writeAtomically(data, to: fileURL)
         } catch {
             NSLog("Zinc: failed to save clips cache: \(error)")
         }

@@ -93,7 +93,10 @@ struct ClipDetailView: View {
 
             Button("Copy") {
                 NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(clip.text, forType: .string)
+                NSPasteboard.general.setString(
+                    ClipStore.shared.plainTextForCopy(clip),
+                    forType: .string
+                )
             }
             .buttonStyle(.borderless)
             .keyboardShortcut("c", modifiers: .command)

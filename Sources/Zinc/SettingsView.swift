@@ -2,16 +2,22 @@ import AppKit
 import Carbon.HIToolbox
 import SwiftUI
 import UniformTypeIdentifiers
+import ZincCore
 
 struct SettingsView: View {
     @ObservedObject private var settings = ShiftFilterSettings.shared
     @ObservedObject private var shortcutSettings = ShortcutSettings.shared
     @ObservedObject private var exportSettings = ExportSettings.shared
+    @ObservedObject private var retentionSettings = RetentionSettings.shared
     @State private var selectedExcludedIDs = Set<String>()
     @State private var holdDurationText = ""
     @State private var doubleTapWindowText = ""
+    @State private var maxClipCountText = ""
+    @State private var maxAgeDaysText = ""
     @FocusState private var holdDurationFocused: Bool
     @FocusState private var doubleTapWindowFocused: Bool
+    @FocusState private var maxClipCountFocused: Bool
+    @FocusState private var maxAgeDaysFocused: Bool
 
     var body: some View {
         Form {
@@ -20,19 +26,24 @@ struct SettingsView: View {
             mouseSection
             holdDurationSection
             excludedAppsSection
+            retentionSection
             exportSection
             debugSection
         }
         .formStyle(.grouped)
         .padding(12)
-        .frame(width: 480, height: 680)
+        .frame(width: 480, height: 780)
         .onAppear {
             holdDurationText = "\(settings.maxHoldDurationMs)"
             doubleTapWindowText = "\(settings.doubleTapWindowMs)"
+            maxClipCountText = "\(retentionSettings.maxClipCount)"
+            maxAgeDaysText = "\(retentionSettings.maxAgeDays)"
         }
         .onDisappear {
             commitHoldDurationText()
             commitDoubleTapWindowText()
+            commitMaxClipCountText()
+            commitMaxAgeDaysText()
         }
         .onChange(of: settings.doubleShiftEnabled) { _, _ in
             NotificationCenter.default.post(name: .zincShiftFilterSettingsDidChange, object: nil)
@@ -228,6 +239,68 @@ struct SettingsView: View {
         }
     }
 
+    private var retentionSection: some View {
+        Section {
+            HStack(spacing: 6) {
+                Text("Max clips")
+                Spacer()
+                TextField("", text: $maxClipCountText)
+                    .textFieldStyle(.roundedBorder)
+                    .multilineTextAlignment(.trailing)
+                    .monospacedDigit()
+                    .frame(width: 72)
+                    .focused($maxClipCountFocused)
+                    .onSubmit { commitMaxClipCountText() }
+                    .onChange(of: maxClipCountText) { _, newValue in
+                        let filtered = newValue.filter(\.isNumber)
+                        if filtered != newValue {
+                            maxClipCountText = filtered
+                        }
+                    }
+                    .onChange(of: maxClipCountFocused) { _, focused in
+                        if !focused {
+                            commitMaxClipCountText()
+                        }
+                    }
+            }
+            Text("0 keeps unlimited history. Oldest clips are removed first when the limit is exceeded.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: 6) {
+                Text("Max age")
+                Spacer()
+                TextField("", text: $maxAgeDaysText)
+                    .textFieldStyle(.roundedBorder)
+                    .multilineTextAlignment(.trailing)
+                    .monospacedDigit()
+                    .frame(width: 72)
+                    .focused($maxAgeDaysFocused)
+                    .onSubmit { commitMaxAgeDaysText() }
+                    .onChange(of: maxAgeDaysText) { _, newValue in
+                        let filtered = newValue.filter(\.isNumber)
+                        if filtered != newValue {
+                            maxAgeDaysText = filtered
+                        }
+                    }
+                    .onChange(of: maxAgeDaysFocused) { _, focused in
+                        if !focused {
+                            commitMaxAgeDaysText()
+                        }
+                    }
+                Text("days")
+                    .foregroundStyle(.secondary)
+            }
+            Text("0 disables age-based cleanup. Index text is capped (~4 KB per clip); full content stays in the vault.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        } header: {
+            Text("Retention")
+        }
+    }
+
     private var exportSection: some View {
         Section {
             Toggle("Download remote images", isOn: $exportSettings.downloadRemoteImages)
@@ -271,6 +344,32 @@ struct SettingsView: View {
         }
         settings.doubleTapWindowMs = value
         doubleTapWindowText = "\(settings.doubleTapWindowMs)"
+    }
+
+    private func commitMaxClipCountText() {
+        guard let value = Int(maxClipCountText) else {
+            maxClipCountText = "\(retentionSettings.maxClipCount)"
+            return
+        }
+        let previous = retentionSettings.maxClipCount
+        retentionSettings.maxClipCount = value
+        maxClipCountText = "\(retentionSettings.maxClipCount)"
+        if retentionSettings.maxClipCount != previous {
+            ClipStore.shared.applyRetentionPolicyFromSettings()
+        }
+    }
+
+    private func commitMaxAgeDaysText() {
+        guard let value = Int(maxAgeDaysText) else {
+            maxAgeDaysText = "\(retentionSettings.maxAgeDays)"
+            return
+        }
+        let previous = retentionSettings.maxAgeDays
+        retentionSettings.maxAgeDays = value
+        maxAgeDaysText = "\(retentionSettings.maxAgeDays)"
+        if retentionSettings.maxAgeDays != previous {
+            ClipStore.shared.applyRetentionPolicyFromSettings()
+        }
     }
 
     private func addApplication() {
@@ -362,8 +461,8 @@ final class SettingsWindowController: NSWindowController {
     static let shared = SettingsWindowController()
 
     private init() {
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 480, height: 680),
+        let         window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 480, height: 780),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false

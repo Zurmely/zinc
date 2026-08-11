@@ -21,7 +21,13 @@ final class ClipStore: ObservableObject {
 
     private let fileURL: URL
     private let syncSettings = SyncSettings.shared
+    private let retentionSettings = RetentionSettings.shared
     private var isApplyingRemoteChanges = false
+
+    private let saveQueue = DispatchQueue(label: "com.zurmely.zinc.clip-index-save")
+    private var pendingSaveSnapshot: [Clip]?
+    private var saveWorkItem: DispatchWorkItem?
+    private let saveDebounceNanoseconds: UInt64 = 250_000_000
 
     private init() {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
@@ -38,22 +44,25 @@ final class ClipStore: ObservableObject {
     /// Callers must skip vault export when the result is `.deduplicated`.
     @discardableResult
     func add(_ clip: Clip) -> ClipAddResult {
-        if let existingIndex = indexOfDuplicate(for: clip.text) {
+        let indexed = ClipIndexIO.clipWithBoundedText(clip)
+
+        if let existingIndex = indexOfDuplicate(for: indexed.text) {
             var existing = clips.remove(at: existingIndex)
-            existing.savedAt = clip.savedAt
-            existing.modifiedAt = clip.savedAt
+            existing.savedAt = indexed.savedAt
+            existing.modifiedAt = indexed.savedAt
             clips.insert(existing, at: 0)
-            save()
+            applyRetentionAndSave(pushDeletesToCloud: true)
             pushToCloudIfNeeded(save: [existing])
             NotificationCenter.default.post(name: .clipsDidChange, object: nil)
             return .deduplicated(existingID: existing.id)
         }
 
-        clips.insert(clip, at: 0)
-        let indexSaved = save()
-        pushToCloudIfNeeded(save: [clip])
+        clips.insert(indexed, at: 0)
+        applyRetentionAndSave(pushDeletesToCloud: true)
+        pushToCloudIfNeeded(save: [indexed])
         NotificationCenter.default.post(name: .clipsDidChange, object: nil)
-        return .added(indexSaved: indexSaved)
+        // Persistence is coalesced on a background queue; in-memory index is already updated.
+        return .added(indexSaved: true)
     }
 
     /// Content-based dedupe across stored clips (not only the newest).
@@ -72,7 +81,7 @@ final class ClipStore: ObservableObject {
         clips.removeAll { ids.contains($0.id) }
         guard clips.count < removed else { return }
         SystemSounds.playTrash()
-        save()
+        scheduleSave()
         MarkdownPreviewStore.shared.invalidate(ids: ids)
         VaultFileManager.trashInBackground(markdownPaths: paths)
         pushToCloudIfNeeded(delete: ids)
@@ -85,7 +94,7 @@ final class ClipStore: ObservableObject {
         let paths = clips.compactMap(\.markdownPath)
         clips.removeAll()
         SystemSounds.playTrash()
-        save()
+        scheduleSave()
         MarkdownPreviewStore.shared.clear()
         VaultFileManager.trashInBackground(markdownPaths: paths)
         pushToCloudIfNeeded(delete: ids)
@@ -96,7 +105,7 @@ final class ClipStore: ObservableObject {
         let apply = { [self] in
             guard let index = clips.firstIndex(where: { $0.id == id }) else { return }
             clips[index].markdownPath = path
-            save()
+            scheduleSave()
             // Export finishes after the clip is first shown as plain-text fallback —
             // invalidate and reload so the panel picks up the real markdown file.
             MarkdownPreviewStore.shared.invalidate(ids: [id])
@@ -148,7 +157,7 @@ final class ClipStore: ObservableObject {
             }
 
             guard changed else { return }
-            save()
+            scheduleSave()
             MarkdownPreviewStore.shared.clear()
             NotificationCenter.default.post(name: .clipsDidChange, object: nil)
         }
@@ -172,7 +181,45 @@ final class ClipStore: ObservableObject {
             changed = true
         }
         if changed {
-            save()
+            scheduleSave()
+        }
+    }
+
+    /// Re-apply retention after Settings changes (count / age).
+    func applyRetentionPolicyFromSettings() {
+        let apply = { [self] in
+            let changed = applyRetentionInPlace(pushDeletesToCloud: true)
+            guard changed else { return }
+            scheduleSave()
+            NotificationCenter.default.post(name: .clipsDidChange, object: nil)
+        }
+        if Thread.isMainThread {
+            apply()
+        } else {
+            DispatchQueue.main.async(execute: apply)
+        }
+    }
+
+    /// Best-effort plain text for pasteboard copy. Prefers vault body when index text is truncated.
+    func plainTextForCopy(_ clip: Clip) -> String {
+        if clip.text.count >= ClipIndexIO.maxIndexTextCount,
+           let path = clip.markdownPath {
+            let fileURL = VaultSettings.resolveMarkdownURL(path)
+            if let contents = try? String(contentsOf: fileURL, encoding: .utf8) {
+                return Self.markdownBody(from: contents)
+            }
+        }
+        return clip.text
+    }
+
+    func flushPendingSavesSynchronously() {
+        saveQueue.sync {
+            saveWorkItem?.cancel()
+            saveWorkItem = nil
+            if let snapshot = pendingSaveSnapshot {
+                pendingSaveSnapshot = nil
+                persist(snapshot)
+            }
         }
     }
 
@@ -205,19 +252,20 @@ final class ClipStore: ObservableObject {
 
         var byID = Dictionary(uniqueKeysWithValues: clips.map { ($0.id, $0) })
         for upsert in upserts {
-            if let existing = byID[upsert.id] {
-                if upsert.modifiedAt >= existing.modifiedAt {
-                    var merged = upsert
+            let bounded = ClipIndexIO.clipWithBoundedText(upsert)
+            if let existing = byID[bounded.id] {
+                if bounded.modifiedAt >= existing.modifiedAt {
+                    var merged = bounded
                     merged.markdownPath = existing.markdownPath
-                    byID[upsert.id] = merged
+                    byID[bounded.id] = merged
                 }
             } else {
-                byID[upsert.id] = upsert
+                byID[bounded.id] = bounded
             }
         }
 
         clips = byID.values.sorted { $0.savedAt > $1.savedAt }
-        save()
+        applyRetentionAndSave(pushDeletesToCloud: false)
         NotificationCenter.default.post(name: .clipsDidChange, object: nil)
     }
 
@@ -231,7 +279,7 @@ final class ClipStore: ObservableObject {
         clips.removeAll { ids.contains($0.id) }
         guard clips.count < before else { return }
 
-        save()
+        scheduleSave()
         MarkdownPreviewStore.shared.invalidate(ids: ids)
         VaultFileManager.trashInBackground(markdownPaths: paths)
         NotificationCenter.default.post(name: .clipsDidChange, object: nil)
@@ -241,28 +289,89 @@ final class ClipStore: ObservableObject {
         guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
         do {
             let data = try Data(contentsOf: fileURL)
-            clips = try ClipCodec.decode(data)
+            clips = try ClipCodec.decode(data).map(ClipIndexIO.clipWithBoundedText)
+            _ = applyRetentionInPlace(pushDeletesToCloud: false)
         } catch {
             ErrorReporter.report(.indexLoadFailed(error), presentHUD: false)
             clips = []
         }
     }
 
+    private func applyRetentionAndSave(pushDeletesToCloud: Bool) {
+        _ = applyRetentionInPlace(pushDeletesToCloud: pushDeletesToCloud)
+        scheduleSave()
+    }
+
     @discardableResult
-    private func save() -> Bool {
-        do {
-            let data = try ClipCodec.encode(clips)
-            let tempURL = fileURL.appendingPathExtension("tmp")
-            try data.write(to: tempURL, options: .atomic)
-            if FileManager.default.fileExists(atPath: fileURL.path) {
-                try FileManager.default.removeItem(at: fileURL)
-            }
-            try FileManager.default.moveItem(at: tempURL, to: fileURL)
-            return true
-        } catch {
-            ErrorReporter.report(.indexSaveFailed(error))
-            return false
+    private func applyRetentionInPlace(pushDeletesToCloud: Bool) -> Bool {
+        let before = clips
+        let after = ClipIndexIO.applyingRetention(
+            before,
+            maxCount: retentionSettings.maxClipCount,
+            maxAgeDays: retentionSettings.maxAgeDays
+        )
+        guard after.count < before.count else { return false }
+
+        let keptIDs = Set(after.map(\.id))
+        let removed = before.filter { !keptIDs.contains($0.id) }
+        clips = after
+
+        let removedIDs = Set(removed.map(\.id))
+        let paths = removed.compactMap(\.markdownPath)
+        MarkdownPreviewStore.shared.invalidate(ids: removedIDs)
+        VaultFileManager.trashInBackground(markdownPaths: paths)
+        if pushDeletesToCloud {
+            pushToCloudIfNeeded(delete: removedIDs)
         }
+        return true
+    }
+
+    private func scheduleSave() {
+        let snapshot = clips.map(ClipIndexIO.clipWithBoundedText)
+        saveQueue.async { [weak self] in
+            guard let self else { return }
+            self.pendingSaveSnapshot = snapshot
+            self.saveWorkItem?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                guard let pending = self.pendingSaveSnapshot else { return }
+                self.pendingSaveSnapshot = nil
+                self.saveWorkItem = nil
+                self.persist(pending)
+            }
+            self.saveWorkItem = work
+            self.saveQueue.asyncAfter(
+                deadline: .now() + .nanoseconds(Int(self.saveDebounceNanoseconds)),
+                execute: work
+            )
+        }
+    }
+
+    private func persist(_ clipsToWrite: [Clip]) {
+        do {
+            let data = try ClipCodec.encode(clipsToWrite)
+            try ClipIndexIO.writeAtomically(data, to: fileURL)
+        } catch {
+            DispatchQueue.main.async {
+                ErrorReporter.report(.indexSaveFailed(error))
+            }
+        }
+    }
+
+    private static func markdownBody(from contents: String) -> String {
+        let lines = contents.components(separatedBy: .newlines)
+        guard lines.first == "---" else {
+            return contents.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        var index = 1
+        while index < lines.count, lines[index] != "---" {
+            index += 1
+        }
+        let bodyStart = index + 1
+        guard bodyStart < lines.count else { return "" }
+        return lines[bodyStart...]
+            .joined(separator: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 

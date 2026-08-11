@@ -322,8 +322,9 @@ final class ClipPanelViewModel: ObservableObject {
             return
         }
 
-        let texts = clips.filter { ids.contains($0.id) }.map(\.text)
-        guard !texts.isEmpty else { return }
+        let selected = clips.filter { ids.contains($0.id) }
+        guard !selected.isEmpty else { return }
+        let texts = selected.map { store.plainTextForCopy($0) }
 
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(texts.joined(separator: "\n"), forType: .string)
