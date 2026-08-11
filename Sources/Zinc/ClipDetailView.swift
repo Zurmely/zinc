@@ -59,6 +59,19 @@ struct ClipDetailView: View {
 
             Spacer()
 
+            Button {
+                ClipStore.shared.setPinned(!clip.isPinned, for: clip.id)
+            } label: {
+                Image(systemName: clip.isPinned ? "pin.fill" : "pin")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(clip.isPinned ? Color.accentColor : .secondary)
+                    .padding(6)
+                    .background(Color.primary.opacity(0.06))
+                    .clipShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .help(clip.isPinned ? "Unpin clip" : "Pin clip")
+
             if previewStore.isExportPending(clip.id) {
                 HStack(spacing: 4) {
                     ProgressView()

@@ -20,6 +20,9 @@ struct ClipListView: View {
     var body: some View {
         VStack(spacing: 0) {
             searchBar
+            if !availableAppFilters.isEmpty || !availableContentTypeFilters.isEmpty {
+                filterChipBar
+            }
             Divider()
             if filteredClips.isEmpty {
                 emptyState
@@ -56,6 +59,15 @@ struct ClipListView: View {
         }
     }
 
+    private var availableAppFilters: [String] {
+        Array(Set(store.clips.map(\.appName))).sorted()
+    }
+
+    private var availableContentTypeFilters: [String] {
+        let labels = store.clips.map { previewStore.document(for: $0).contentTypeLabel }
+        return Array(Set(labels)).sorted()
+    }
+
     private var searchBar: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
@@ -70,6 +82,39 @@ struct ClipListView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 14)
+    }
+
+    private var filterChipBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(availableAppFilters, id: \.self) { app in
+                    FilterChip(
+                        title: app,
+                        isSelected: viewModel.selectedAppFilters.contains(app)
+                    ) {
+                        viewModel.toggleAppFilter(app)
+                    }
+                }
+
+                if !availableAppFilters.isEmpty && !availableContentTypeFilters.isEmpty {
+                    Rectangle()
+                        .fill(Color.primary.opacity(0.12))
+                        .frame(width: 1, height: 16)
+                        .padding(.horizontal, 2)
+                }
+
+                ForEach(availableContentTypeFilters, id: \.self) { type in
+                    FilterChip(
+                        title: type,
+                        isSelected: viewModel.selectedContentTypeFilters.contains(type)
+                    ) {
+                        viewModel.toggleContentTypeFilter(type)
+                    }
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.bottom, 10)
+        }
     }
 
     private var emptyState: some View {
@@ -117,7 +162,10 @@ struct ClipListView: View {
                             clip: clip,
                             document: previewStore.document(for: clip),
                             isFocused: index == viewModel.focusedIndex,
-                            isSelected: viewModel.selectedIDs.contains(clip.id)
+                            isSelected: viewModel.selectedIDs.contains(clip.id),
+                            onTogglePin: {
+                                store.setPinned(!clip.isPinned, for: clip.id)
+                            }
                         )
                         .id(clip.id)
                         .task(id: clip.id) {
@@ -240,6 +288,34 @@ struct ClipListView: View {
     }
 }
 
+private struct FilterChip: View {
+    let title: String
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(isSelected ? Color.accentColor : .secondary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(
+                    Capsule(style: .continuous)
+                        .fill(isSelected ? Color.accentColor.opacity(0.15) : Color.primary.opacity(0.06))
+                )
+                .overlay(
+                    Capsule(style: .continuous)
+                        .strokeBorder(
+                            isSelected ? Color.accentColor.opacity(0.35) : Color.primary.opacity(0.1),
+                            lineWidth: 1
+                        )
+                )
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 private struct ShortcutHint: Identifiable {
     let id: String
     let keys: [String]
@@ -281,6 +357,7 @@ private struct ClipRowView: View {
     let document: MarkdownDocument
     let isFocused: Bool
     let isSelected: Bool
+    let onTogglePin: () -> Void
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -294,6 +371,13 @@ private struct ClipRowView: View {
                         .font(.caption2.weight(.medium))
                         .foregroundStyle(.secondary)
                     Spacer(minLength: 0)
+                    Button(action: onTogglePin) {
+                        Image(systemName: clip.isPinned ? "pin.fill" : "pin")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(clip.isPinned ? Color.accentColor : Color.secondary.opacity(0.55))
+                    }
+                    .buttonStyle(.plain)
+                    .help(clip.isPinned ? "Unpin clip" : "Pin clip")
                     if isSelected {
                         Image(systemName: "checkmark.circle.fill")
                             .foregroundStyle(Color.accentColor)

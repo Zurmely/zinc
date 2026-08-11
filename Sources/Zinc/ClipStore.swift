@@ -111,6 +111,27 @@ final class ClipStore: ObservableObject {
         }
     }
 
+    func setPinned(_ isPinned: Bool, for id: UUID) {
+        let apply = { [self] in
+            guard let index = clips.firstIndex(where: { $0.id == id }) else { return }
+            guard clips[index].isPinned != isPinned else { return }
+            clips[index].isPinned = isPinned
+            clips[index].modifiedAt = Date()
+            let updated = clips[index]
+            clips.sort(by: Clip.displayOrder)
+            save()
+            MarkdownExporter.shared.updatePinnedFrontMatter(for: updated)
+            pushToCloudIfNeeded(save: [updated])
+            NotificationCenter.default.post(name: .clipsDidChange, object: nil)
+        }
+
+        if Thread.isMainThread {
+            apply()
+        } else {
+            DispatchQueue.main.async(execute: apply)
+        }
+    }
+
     /// Rewrites stored markdown paths after the vault root changes.
     func rewriteMarkdownPathsAfterVaultChange(oldRoot: URL, newRoot: URL, didMigrate: Bool) {
         let apply = { [self] in
@@ -216,7 +237,7 @@ final class ClipStore: ObservableObject {
             }
         }
 
-        clips = byID.values.sorted { $0.savedAt > $1.savedAt }
+        clips = byID.values.sorted(by: Clip.displayOrder)
         save()
         NotificationCenter.default.post(name: .clipsDidChange, object: nil)
     }

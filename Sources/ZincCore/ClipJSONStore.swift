@@ -32,7 +32,7 @@ public final class ClipJSONStore: ObservableObject {
             }
         }
 
-        clips = byID.values.sorted { $0.savedAt > $1.savedAt }
+        clips = byID.values.sorted(by: Clip.displayOrder)
         save()
     }
 

@@ -151,6 +151,10 @@ final class ClipPanelViewModel: ObservableObject {
     @Published var focusedIndex = 0
     @Published var focusSearchToken = 0
     @Published var isDetailExpanded = false
+    /// Empty = no app filter. Non-empty = clip.appName must be in the set.
+    @Published var selectedAppFilters: Set<String> = []
+    /// Empty = no content-type filter. Uses MarkdownDocument.contentTypeLabel.
+    @Published var selectedContentTypeFilters: Set<String> = []
 
     /// Anchor index for Shift-click / Shift-arrow range selection.
     private var selectionAnchorIndex = 0
@@ -163,6 +167,8 @@ final class ClipPanelViewModel: ObservableObject {
         focusedIndex = 0
         selectionAnchorIndex = 0
         isDetailExpanded = false
+        selectedAppFilters = []
+        selectedContentTypeFilters = []
     }
 
     func resetTransientState() {
@@ -171,6 +177,8 @@ final class ClipPanelViewModel: ObservableObject {
         focusedIndex = 0
         selectionAnchorIndex = 0
         isDetailExpanded = false
+        selectedAppFilters = []
+        selectedContentTypeFilters = []
     }
 
     /// Returns true if the event was handled (and should be swallowed).
@@ -254,8 +262,44 @@ final class ClipPanelViewModel: ObservableObject {
 
     func filteredClips(from clips: [Clip]) -> [Clip] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !query.isEmpty else { return clips }
-        return clips.filter { $0.searchBlob.contains(query) }
+        let appFilters = selectedAppFilters
+        let typeFilters = selectedContentTypeFilters
+
+        let filtered = clips.filter { clip in
+            if !query.isEmpty, !clip.searchBlob.contains(query) {
+                return false
+            }
+            if !appFilters.isEmpty, !appFilters.contains(clip.appName) {
+                return false
+            }
+            if !typeFilters.isEmpty {
+                let label = MarkdownPreviewStore.shared.document(for: clip).contentTypeLabel
+                if !typeFilters.contains(label) {
+                    return false
+                }
+            }
+            return true
+        }
+
+        return filtered.sorted(by: Clip.displayOrder)
+    }
+
+    func toggleAppFilter(_ appName: String) {
+        if selectedAppFilters.contains(appName) {
+            selectedAppFilters.remove(appName)
+        } else {
+            selectedAppFilters.insert(appName)
+        }
+        focusedIndex = 0
+    }
+
+    func toggleContentTypeFilter(_ contentType: String) {
+        if selectedContentTypeFilters.contains(contentType) {
+            selectedContentTypeFilters.remove(contentType)
+        } else {
+            selectedContentTypeFilters.insert(contentType)
+        }
+        focusedIndex = 0
     }
 
     func moveFocus(by delta: Int, in clips: [Clip], extending: Bool = false) {
