@@ -9,6 +9,7 @@ struct ClipListView: View {
     @ObservedObject private var shiftMonitor = ShiftShiftMonitor.shared
     @FocusState private var searchFocused: Bool
     @AppStorage("zinc.shortcutsHelpExpanded") private var shortcutsHelpExpanded = false
+    @AppStorage(PanelGeometry.listWidthDefaultsKey) private var listWidth = Double(PanelGeometry.defaultListWidth)
 
     private var filteredClips: [Clip] {
         viewModel.filteredClips(from: store.clips)
@@ -28,6 +29,9 @@ struct ClipListView: View {
                 ClipDetailView(clip: focusedClip)
             } else {
                 splitContent
+            }
+            if viewModel.showDeleteUndoAffordance, let message = viewModel.deleteUndoMessage {
+                deleteUndoBanner(message)
             }
             Divider()
             footer
@@ -51,10 +55,28 @@ struct ClipListView: View {
         }
         .onAppear {
             searchFocused = true
+            clampListWidth()
             if let clip = focusedClip {
                 previewStore.loadIfNeeded(for: clip)
             }
         }
+    }
+
+    private func deleteUndoBanner(_ message: String) -> some View {
+        HStack(spacing: 10) {
+            Text(message.replacingOccurrences(of: " — Undo", with: ""))
+                .font(.caption.weight(.medium))
+            Spacer(minLength: 0)
+            Button("Undo") {
+                _ = viewModel.undoDelete()
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(Color.primary.opacity(0.06))
+        .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
     private var searchBar: some View {
@@ -128,8 +150,8 @@ struct ClipListView: View {
     private var splitContent: some View {
         HStack(spacing: 0) {
             clipList
-                .frame(width: 320)
-            Divider()
+                .frame(width: CGFloat(listWidth))
+            PanelSplitDivider(listWidth: $listWidth)
             if let focusedClip {
                 ClipDetailView(clip: focusedClip)
             } else {
@@ -259,8 +281,19 @@ struct ClipListView: View {
             ShortcutHint(keys: ["↵"], label: "markdown"),
             ShortcutHint(keys: ["⇧", "↵"], label: "plain"),
             ShortcutHint(keys: ["⌘", "⌫"], label: "delete"),
+            ShortcutHint(keys: ["⌘", "Z"], label: "undo"),
             ShortcutHint(keys: ["esc"], label: "close"),
         ]
+    }
+
+    private func clampListWidth() {
+        let clamped = min(
+            Double(PanelGeometry.maxListWidth),
+            max(Double(PanelGeometry.minListWidth), listWidth)
+        )
+        if clamped != listWidth {
+            listWidth = clamped
+        }
     }
 
     private func handleRowTap(clip: Clip, index: Int) {
@@ -272,6 +305,42 @@ struct ClipListView: View {
         } else {
             viewModel.selectOnly(index: index, in: filteredClips)
         }
+    }
+}
+
+private struct PanelSplitDivider: View {
+    @Binding var listWidth: Double
+    @State private var dragStartWidth: Double?
+
+    var body: some View {
+        Rectangle()
+            .fill(Color.primary.opacity(0.12))
+            .frame(width: 1)
+            .frame(width: 8)
+            .contentShape(Rectangle())
+            .onHover { hovering in
+                if hovering {
+                    NSCursor.resizeLeftRight.push()
+                } else {
+                    NSCursor.pop()
+                }
+            }
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        if dragStartWidth == nil {
+                            dragStartWidth = listWidth
+                        }
+                        let next = (dragStartWidth ?? listWidth) + value.translation.width
+                        listWidth = min(
+                            Double(PanelGeometry.maxListWidth),
+                            max(Double(PanelGeometry.minListWidth), next)
+                        )
+                    }
+                    .onEnded { _ in
+                        dragStartWidth = nil
+                    }
+            )
     }
 }
 

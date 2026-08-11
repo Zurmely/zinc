@@ -24,6 +24,7 @@ final class ClipStore: ObservableObject {
     private static let nonUniqueIndexTexts: Set<String> = ["[Image]", "[Rich content]"]
 
     @Published private(set) var clips: [Clip] = []
+    @Published private(set) var canUndoDelete = false
 
     /// Set when the on-disk index could not be decoded. Cleared after the user
     /// recovers (backup / reindex) or dismisses and starts empty.
@@ -32,6 +33,8 @@ final class ClipStore: ObservableObject {
     private let indexFile: ClipIndexFile
     private let syncSettings = SyncSettings.shared
     private var isApplyingRemoteChanges = false
+    private var deleteUndoStack: [ClipDeleteUndoRecord] = []
+    private let maxUndoDepth = 20
 
     private init() {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
@@ -84,9 +87,35 @@ final class ClipStore: ObservableObject {
         SystemSounds.playTrash()
         save()
         MarkdownPreviewStore.shared.invalidate(ids: ids)
-        VaultFileManager.trashInBackground(markdownPaths: paths)
+        pushDeleteUndo(ClipDeleteUndoRecord(clips: removedClips, trashedItems: trashedItems))
         pushToCloudIfNeeded(delete: ids)
         NotificationCenter.default.post(name: .clipsDidChange, object: nil)
+        return removedClips.count
+    }
+
+    /// Restores the most recent undoable delete. Returns the restored clips, or nil.
+    @discardableResult
+    func undoLastDelete() -> [Clip]? {
+        guard let record = deleteUndoStack.popLast() else { return nil }
+        canUndoDelete = !deleteUndoStack.isEmpty
+
+        VaultFileManager.restoreFromTrash(record.trashedItems)
+
+        var byID = Dictionary(uniqueKeysWithValues: clips.map { ($0.id, $0) })
+        for clip in record.clips {
+            byID[clip.id] = clip
+        }
+        clips = byID.values.sorted { $0.savedAt > $1.savedAt }
+        save()
+
+        for clip in record.clips {
+            MarkdownPreviewStore.shared.invalidate(ids: [clip.id])
+            MarkdownPreviewStore.shared.loadIfNeeded(for: clip)
+        }
+
+        pushToCloudIfNeeded(save: record.clips)
+        NotificationCenter.default.post(name: .clipsDidChange, object: nil)
+        return record.clips
     }
 
     func clear() {
@@ -94,12 +123,23 @@ final class ClipStore: ObservableObject {
         let ids = Set(clips.map(\.id))
         let paths = clips.compactMap(\.markdownPath)
         clips.removeAll()
+        // Clear All is intentionally not undoable from Zinc.
+        deleteUndoStack.removeAll()
+        canUndoDelete = false
         SystemSounds.playTrash()
         save()
         MarkdownPreviewStore.shared.clear()
         VaultFileManager.trashInBackground(markdownPaths: paths)
         pushToCloudIfNeeded(delete: ids)
         NotificationCenter.default.post(name: .clipsDidChange, object: nil)
+    }
+
+    private func pushDeleteUndo(_ record: ClipDeleteUndoRecord) {
+        deleteUndoStack.append(record)
+        if deleteUndoStack.count > maxUndoDepth {
+            deleteUndoStack.removeFirst(deleteUndoStack.count - maxUndoDepth)
+        }
+        canUndoDelete = true
     }
 
     func setMarkdownPath(_ path: String, for id: UUID) {

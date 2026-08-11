@@ -23,6 +23,7 @@ struct SettingsView: View {
             mouseSection
             holdDurationSection
             excludedAppsSection
+            hudSection
             exportSection
             vaultMaintenanceSection
             debugSection
@@ -461,4 +462,5 @@ final class SettingsWindowController: NSWindowController {
 
 extension Notification.Name {
     static let zincShiftFilterSettingsDidChange = Notification.Name("ZincShiftFilterSettingsDidChange")
+    static let zincUndoDeleteRequested = Notification.Name("ZincUndoDeleteRequested")
 }

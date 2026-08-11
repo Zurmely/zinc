@@ -12,8 +12,10 @@ final class ClipPanelController: NSWindowController, NSWindowDelegate {
     private var hostingView: NSHostingView<ClipListView>?
     private let viewModel = ClipPanelViewModel()
     private var openedAt: Date?
+    private var hasRestoredFrame = false
 
     private init() {
+        let defaultRect = NSRect(origin: .zero, size: PanelGeometry.defaultSize)
         let panel = NSPanel(
             contentRect: NSRect(origin: .zero, size: Self.panelSize),
             styleMask: [.titled, .fullSizeContentView, .closable],
@@ -33,12 +35,17 @@ final class ClipPanelController: NSWindowController, NSWindowDelegate {
         panel.titlebarAppearsTransparent = true
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
+        panel.minSize = PanelGeometry.minSize
+        panel.maxSize = PanelGeometry.maxSize
         panel.standardWindowButton(.closeButton)?.isHidden = true
         panel.standardWindowButton(.miniaturizeButton)?.isHidden = true
         panel.standardWindowButton(.zoomButton)?.isHidden = true
 
         super.init(window: panel)
         panel.delegate = self
+
+        panel.setFrameAutosaveName(PanelGeometry.frameAutosaveName)
+        hasRestoredFrame = panel.setFrameUsingName(PanelGeometry.frameAutosaveName)
 
         viewModel.onClose = { [weak self] in
             self?.closePanel()
@@ -49,6 +56,14 @@ final class ClipPanelController: NSWindowController, NSWindowDelegate {
         hosting.autoresizingMask = [.width, .height]
         panel.contentView = hosting
         hostingView = hosting
+
+        NotificationCenter.default.addObserver(
+            forName: .zincUndoDeleteRequested,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            _ = self?.viewModel.undoDelete()
+        }
     }
 
     @available(*, unavailable)
@@ -68,16 +83,7 @@ final class ClipPanelController: NSWindowController, NSWindowDelegate {
         guard let panel = window else { return }
 
         previousApp = NSWorkspace.shared.frontmostApplication
-
-        if let screen = NSScreen.main {
-            let screenFrame = screen.visibleFrame
-            let panelSize = panel.frame.size
-            let origin = NSPoint(
-                x: screenFrame.midX - panelSize.width / 2,
-                y: screenFrame.midY - panelSize.height / 2 + 40
-            )
-            panel.setFrame(NSRect(origin: origin, size: panelSize), display: true)
-        }
+        positionPanel(panel)
 
         viewModel.prepareForDisplay()
         let clips = viewModel.filteredClips(from: ClipStore.shared.clips)
@@ -110,6 +116,10 @@ final class ClipPanelController: NSWindowController, NSWindowDelegate {
     func closePanel() {
         removeKeyMonitor()
         openedAt = nil
+        if let panel = window {
+            panel.saveFrame(usingName: PanelGeometry.frameAutosaveName)
+            hasRestoredFrame = true
+        }
         window?.orderOut(nil)
         viewModel.resetTransientState()
 
@@ -128,6 +138,40 @@ final class ClipPanelController: NSWindowController, NSWindowDelegate {
             guard let self, let window = self.window, !window.isKeyWindow, window.isVisible else { return }
             self.closePanel()
         }
+    }
+
+    func windowDidResize(_ notification: Notification) {
+        window?.saveFrame(usingName: PanelGeometry.frameAutosaveName)
+        hasRestoredFrame = true
+    }
+
+    func windowDidMove(_ notification: Notification) {
+        window?.saveFrame(usingName: PanelGeometry.frameAutosaveName)
+        hasRestoredFrame = true
+    }
+
+    /// Keep an autosaved frame when it is still on-screen; otherwise center on the mouse's display.
+    private func positionPanel(_ panel: NSWindow) {
+        let size = clamp(panel.frame.size)
+        if hasRestoredFrame, PanelGeometry.isFrameOnScreen(panel.frame) {
+            // Respect the user's last position/size — do not recenter.
+            if panel.frame.size != size {
+                var frame = panel.frame
+                frame.size = size
+                panel.setFrame(frame, display: true)
+            }
+            return
+        }
+
+        let screen = PanelGeometry.screenContainingMouse()
+        panel.setFrame(PanelGeometry.centeredFrame(size: size, on: screen), display: true)
+    }
+
+    private func clamp(_ size: NSSize) -> NSSize {
+        NSSize(
+            width: min(PanelGeometry.maxSize.width, max(PanelGeometry.minSize.width, size.width)),
+            height: min(PanelGeometry.maxSize.height, max(PanelGeometry.minSize.height, size.height))
+        )
     }
 
     private func installKeyMonitor() {
@@ -153,9 +197,12 @@ final class ClipPanelViewModel: ObservableObject {
     @Published var focusedIndex = 0
     @Published var focusSearchToken = 0
     @Published var isDetailExpanded = false
+    @Published var deleteUndoMessage: String?
+    @Published var showDeleteUndoAffordance = false
 
     /// Anchor index for Shift-click / Shift-arrow range selection.
     private var selectionAnchorIndex = 0
+    private var undoBannerWorkItem: DispatchWorkItem?
 
     var onClose: (() -> Void)?
 
@@ -165,6 +212,10 @@ final class ClipPanelViewModel: ObservableObject {
         focusedIndex = 0
         selectionAnchorIndex = 0
         isDetailExpanded = false
+        // Keep undo affordance across reopen within the same session if still valid.
+        if !ClipStore.shared.canUndoDelete {
+            clearDeleteUndoAffordance()
+        }
     }
 
     func resetTransientState() {
@@ -336,7 +387,8 @@ final class ClipPanelViewModel: ObservableObject {
         }
 
         let oldFocus = focusedIndex
-        store.remove(ids: ids)
+        let removedCount = store.remove(ids: ids)
+        guard removedCount > 0 else { return }
         selectedIDs.subtract(ids)
 
         let remaining = filteredClips(from: store.clips)
@@ -350,5 +402,40 @@ final class ClipPanelViewModel: ObservableObject {
                 selectedIDs = [remaining[focusedIndex].id]
             }
         }
+
+        presentDeleteUndoAffordance(count: removedCount)
+    }
+
+    @discardableResult
+    func undoDelete() -> Bool {
+        guard let restored = ClipStore.shared.undoLastDelete(), !restored.isEmpty else {
+            return false
+        }
+
+        let clips = filteredClips(from: ClipStore.shared.clips)
+        if let first = restored.first, let index = clips.firstIndex(where: { $0.id == first.id }) {
+            selectOnly(index: index, in: clips)
+        }
+        clearDeleteUndoAffordance()
+        return true
+    }
+
+    private func presentDeleteUndoAffordance(count: Int) {
+        deleteUndoMessage = count == 1 ? "Deleted — Undo" : "Deleted \(count) — Undo"
+        showDeleteUndoAffordance = true
+
+        undoBannerWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            self?.clearDeleteUndoAffordance()
+        }
+        undoBannerWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: work)
+    }
+
+    private func clearDeleteUndoAffordance() {
+        undoBannerWorkItem?.cancel()
+        undoBannerWorkItem = nil
+        showDeleteUndoAffordance = false
+        deleteUndoMessage = nil
     }
 }
