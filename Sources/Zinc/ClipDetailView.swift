@@ -40,6 +40,7 @@ struct ClipDetailView: View {
             Image(nsImage: AppIconCache.icon(forBundleID: clip.bundleID))
                 .resizable()
                 .frame(width: 24, height: 24)
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(clip.contextLabel)
@@ -50,6 +51,8 @@ struct ClipDetailView: View {
                     Link(pageURL, destination: url)
                         .font(.caption)
                         .lineLimit(1)
+                        .accessibilityLabel("Source URL")
+                        .accessibilityValue(pageURL)
                 }
 
                 Text(clip.savedAt.formatted(date: .abbreviated, time: .shortened))
@@ -59,14 +62,30 @@ struct ClipDetailView: View {
 
             Spacer()
 
+            Button {
+                ClipStore.shared.setPinned(!clip.isPinned, for: clip.id)
+            } label: {
+                Image(systemName: clip.isPinned ? "pin.fill" : "pin")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(clip.isPinned ? Color.accentColor : .secondary)
+                    .padding(6)
+                    .background(Color.primary.opacity(0.06))
+                    .clipShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .help(clip.isPinned ? "Unpin clip" : "Pin clip")
+            .accessibilityLabel(clip.isPinned ? "Unpin clip" : "Pin clip")
+
             if previewStore.isExportPending(clip.id) {
                 HStack(spacing: 4) {
                     ProgressView()
                         .controlSize(.small)
+                        .accessibilityLabel("Exporting")
                     Text("Exporting…")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
+                .accessibilityElement(children: .combine)
             }
 
             Text(document.contentTypeLabel)
@@ -75,8 +94,10 @@ struct ClipDetailView: View {
                 .padding(.vertical, 4)
                 .background(Color.accentColor.opacity(0.12))
                 .clipShape(Capsule())
+                .accessibilityLabel("Content type \(document.contentTypeLabel)")
         }
         .padding(16)
+        .accessibilityElement(children: .contain)
     }
 
     private var footer: some View {
@@ -87,6 +108,7 @@ struct ClipDetailView: View {
                     NSWorkspace.shared.activateFileViewerSelecting([fileURL])
                 }
                 .buttonStyle(.borderless)
+                .accessibilityHint("Shows the markdown file in Finder")
             }
 
             Spacer()
@@ -102,6 +124,7 @@ struct ClipDetailView: View {
             }
             .buttonStyle(.borderless)
             .keyboardShortcut("c", modifiers: .command)
+            .accessibilityHint("Copies this clip to the clipboard")
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)

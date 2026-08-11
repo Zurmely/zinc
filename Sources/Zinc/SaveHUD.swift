@@ -327,10 +327,12 @@ private final class HUDChrome {
         window.alphaValue = 0
         window.orderFrontRegardless()
 
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.28
-            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            window.animator().alphaValue = 1
+        if !reduceMotion {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.28
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                window.animator().alphaValue = 1
+            }
         }
 
         if playSound {
@@ -403,6 +405,10 @@ private final class HUDChrome {
 
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.window.isVisible else { return }
+            if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                self.window.orderOut(nil)
+                return
+            }
             NSAnimationContext.runAnimationGroup({ context in
                 context.duration = 0.28
                 context.timingFunction = CAMediaTimingFunction(name: .easeIn)

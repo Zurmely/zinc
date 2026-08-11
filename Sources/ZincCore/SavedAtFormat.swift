@@ -10,7 +10,7 @@ public enum SavedAtFormat {
         let elapsed = max(0, now.timeIntervalSince(date))
 
         if elapsed < minute {
-            return "now"
+            return String(localized: "now", comment: "Relative time when a clip was saved less than a minute ago")
         }
 
         if elapsed >= monthThreshold {

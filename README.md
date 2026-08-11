@@ -12,6 +12,8 @@ A native macOS menu bar app for saving text selections with context. Double-tap 
 - **Search** — filter clips by text, app name, or URL
 - **Multi-select** — Space / Cmd+Click to toggle rows, Shift+Click or Shift+↑/↓ for ranges; copy multiple clips as newline-joined plain text
 - **Persistent storage** — clips saved to `~/Library/Application Support/Zinc/clips.json`
+- **Deep links** — `zinc://clip/<uuid>` opens the panel with that clip selected
+- **Spotlight** — clips are indexed in Core Spotlight (password-manager / excluded sources are skipped)
 - **Optional iCloud sync** — opt-in from Settings; syncs clip text and metadata to Zinc on iPhone and iPad (Markdown vault stays local on Mac)
 
 ## Requirements
@@ -167,6 +169,20 @@ Zinc refuses to capture secrets and ephemeral clipboard content:
 - Content from well-known password manager apps (1Password, Bitwarden, LastPass, Dashlane, Keychain Access, Passwords, KeePassXC, and others), even if removed from the editable Excluded Apps list
 
 These protections apply at capture time so refused content is never written to `clips.json` or the Markdown vault.
+
+## Deep Links & Spotlight
+
+Open a specific clip from another app or script:
+
+```bash
+open "zinc://clip/<uuid>"
+```
+
+Spotlight results for indexed clips also open Zinc on that clip. Indexing skips clips from built-in password-manager exclusions (`CaptureExclusions`); concealed pasteboard content is never stored in the first place (`PasteboardPrivacy`).
+
+### Deferred: App Intents / Shortcuts
+
+Full Shortcuts actions (“Save Selection”, “Search Clips”, “Get Latest Clip”) are deferred. Zinc is an SPM + `bundle.sh` app without Xcode’s App Intents metadata pipeline (`appintentsmetadataprocessor`), so intents would compile but not reliably appear in Shortcuts until the app is packaged with that tooling.
 
 ## Known Limitations
 

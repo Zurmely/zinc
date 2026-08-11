@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import CoreSpotlight
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?

@@ -123,6 +123,10 @@ final class MarkdownExporter {
         let title = Self.deriveTitle(pageTitle: clip.pageTitle, body: body)
         frontMatter.append("title: \(YamlEscape.escape(title))")
 
+        if clip.isPinned {
+            frontMatter.append("pinned: true")
+        }
+
         let isoFormatter = ISO8601DateFormatter()
         isoFormatter.formatOptions = [.withInternetDateTime]
         let saved = isoFormatter.string(from: clip.savedAt)

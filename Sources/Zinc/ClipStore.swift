@@ -75,14 +75,18 @@ final class ClipStore: ObservableObject {
             existing.savedAt = clip.savedAt
             existing.modifiedAt = clip.savedAt
             clips.insert(existing, at: 0)
+            clips.sort(by: Clip.displayOrder)
             save()
+            ClipSpotlightIndexer.index(existing)
             pushToCloudIfNeeded(save: [existing])
             NotificationCenter.default.post(name: .clipsDidChange, object: nil)
             return .deduplicated(existingID: existing.id)
         }
 
         clips.insert(clip, at: 0)
+        clips.sort(by: Clip.displayOrder)
         let indexSaved = save()
+        ClipSpotlightIndexer.index(clip)
         pushToCloudIfNeeded(save: [clip])
         NotificationCenter.default.post(name: .clipsDidChange, object: nil)
         return .added(indexSaved: indexSaved)
@@ -105,6 +109,7 @@ final class ClipStore: ObservableObject {
         guard clips.count < previousCount else { return }
         SystemSounds.playTrash()
         save()
+        ClipSpotlightIndexer.delete(ids: ids)
         MarkdownPreviewStore.shared.invalidate(ids: ids)
         pushDeleteUndo(ClipDeleteUndoRecord(clips: removedClips, trashedItems: trashedItems))
         pushToCloudIfNeeded(delete: ids)
@@ -166,9 +171,32 @@ final class ClipStore: ObservableObject {
             guard let index = clips.firstIndex(where: { $0.id == id }) else { return }
             clips[index].markdownPath = path
             save()
+            ClipSpotlightIndexer.index(clips[index])
             // Export finishes after the clip is first shown as plain-text fallback —
             // invalidate and reload so the panel picks up the real markdown file.
             reloadPreview(for: clips[index])
+            NotificationCenter.default.post(name: .clipsDidChange, object: nil)
+        }
+
+        if Thread.isMainThread {
+            apply()
+        } else {
+            DispatchQueue.main.async(execute: apply)
+        }
+    }
+
+    func setPinned(_ isPinned: Bool, for id: UUID) {
+        let apply = { [self] in
+            guard let index = clips.firstIndex(where: { $0.id == id }) else { return }
+            guard clips[index].isPinned != isPinned else { return }
+            clips[index].isPinned = isPinned
+            clips[index].modifiedAt = Date()
+            let updated = clips[index]
+            clips.sort(by: Clip.displayOrder)
+            save()
+            MarkdownExporter.shared.updatePinnedFrontMatter(for: updated)
+            ClipSpotlightIndexer.index(updated)
+            pushToCloudIfNeeded(save: [updated])
             NotificationCenter.default.post(name: .clipsDidChange, object: nil)
         }
 
@@ -284,8 +312,9 @@ final class ClipStore: ObservableObject {
             }
         }
 
-        clips = byID.values.sorted { $0.savedAt > $1.savedAt }
+        clips = byID.values.sorted(by: Clip.displayOrder)
         save()
+        ClipSpotlightIndexer.indexMany(upserts)
         NotificationCenter.default.post(name: .clipsDidChange, object: nil)
     }
 
