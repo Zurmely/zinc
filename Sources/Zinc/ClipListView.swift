@@ -12,7 +12,7 @@ struct ClipListView: View {
     @AppStorage(PanelGeometry.listWidthDefaultsKey) private var listWidth = Double(PanelGeometry.defaultListWidth)
 
     private var filteredClips: [Clip] {
-        viewModel.filteredClips(from: store.clips)
+        viewModel.filteredClips
     }
 
     private var focusedClip: Clip? {
@@ -430,11 +430,11 @@ private struct ClipRowView: View {
     @ViewBuilder
     private var thumbnail: some View {
         if let imagePath = document.firstImagePath,
-           let path = clip.markdownPath,
-           let image = loadThumbnail(relativePath: imagePath, markdownPath: path) {
-            Image(nsImage: image)
-                .resizable()
-                .scaledToFill()
+           let path = clip.markdownPath {
+            AsyncThumbnailView(
+                url: thumbnailURL(relativePath: imagePath, markdownPath: path),
+                maxPixelSize: 72 * (NSScreen.main?.backingScaleFactor ?? 2.0)
+            )
         } else {
             Image(nsImage: AppIconCache.icon(forBundleID: clip.bundleID))
                 .resizable()
@@ -442,6 +442,11 @@ private struct ClipRowView: View {
                 .padding(6)
                 .background(Color.primary.opacity(0.06))
         }
+    }
+
+    private func thumbnailURL(relativePath: String, markdownPath: String) -> URL {
+        let baseURL = VaultSettings.resolveMarkdownURL(markdownPath).deletingLastPathComponent()
+        return baseURL.appendingPathComponent(relativePath)
     }
 
     private var rowPreviewText: AttributedString {
@@ -483,12 +488,30 @@ private struct ClipRowView: View {
             }
         }
     }
+}
 
-    private func loadThumbnail(relativePath: String, markdownPath: String) -> NSImage? {
-        let baseURL = VaultSettings.resolveMarkdownURL(markdownPath).deletingLastPathComponent()
-        let imageURL = baseURL.appendingPathComponent(relativePath)
-        let scale = NSScreen.main?.backingScaleFactor ?? 2.0
-        return ImageThumbnailCache.thumbnail(at: imageURL, maxPixelSize: 72 * scale)
+private struct AsyncThumbnailView: View {
+    let url: URL
+    let maxPixelSize: CGFloat
+    @State private var image: NSImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(nsImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                Color.primary.opacity(0.06)
+            }
+        }
+        .task(id: "\(url.path)|\(Int(maxPixelSize))") {
+            if let cached = ImageThumbnailCache.cachedThumbnail(at: url, maxPixelSize: maxPixelSize) {
+                image = cached
+                return
+            }
+            image = await ImageThumbnailCache.thumbnail(at: url, maxPixelSize: maxPixelSize)
+        }
     }
 }
 

@@ -76,9 +76,10 @@ public struct Clip: Identifiable, Codable, Equatable, Hashable, Sendable {
         return appName
     }
 
-    /// Lowercased, joined fields used for panel search filtering.
+    /// Joined searchable fields. Matching should use `localizedStandardContains`
+    /// (case- and diacritic-insensitive) rather than lowercasing this blob.
     public var searchBlob: String {
-        [text, appName, pageTitle ?? "", pageURL ?? ""].joined(separator: "\n").lowercased()
+        [text, appName, pageTitle ?? "", pageURL ?? ""].joined(separator: "\n")
     }
 
     public func withMarkdownPath(_ path: String) -> Clip {

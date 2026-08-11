@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-test:
+    name: Build, Test, Bundle
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+
+      - name: Swift build
+        run: swift build --build-path /tmp/zinc-ci-build
+
+      - name: Swift test
+        run: swift test --build-path /tmp/zinc-ci-build
+
+      - name: Format / lint check
+        run: |
+          set -euo pipefail
+          checked=0
+          if command -v swiftformat >/dev/null 2>&1; then
+            echo "Running swiftformat --lint"
+            swiftformat --lint .
+            checked=1
+          else
+            echo "swiftformat not installed; skipping (see .swiftformat)"
+          fi
+          if command -v swiftlint >/dev/null 2>&1; then
+            echo "Running swiftlint"
+            swiftlint lint --strict --quiet
+            checked=1
+          else
+            echo "swiftlint not installed; skipping (see .swiftlint.yml)"
+          fi
+          if [[ "$checked" -eq 0 ]]; then
+            echo "No formatter/linter binary available — config files are present for local/CI install."
+          fi
+
+      - name: Bundle app
+        run: BUILD_PATH=/tmp/zinc-ci-build ./scripts/bundle.sh
+        env:
+          DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
