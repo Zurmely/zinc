@@ -2,43 +2,99 @@ import AppKit
 import Carbon.HIToolbox
 import SwiftUI
 import UniformTypeIdentifiers
+import ZincCore
 
 struct SettingsView: View {
     @ObservedObject private var settings = ShiftFilterSettings.shared
     @ObservedObject private var shortcutSettings = ShortcutSettings.shared
     @ObservedObject private var exportSettings = ExportSettings.shared
+    @ObservedObject private var launchAtLogin = LaunchAtLoginController.shared
+    @ObservedObject private var hudSettings = HUDSettings.shared
+    @ObservedObject private var retentionSettings = RetentionSettings.shared
+    @Environment(\.appearsActive) private var appearsActive
     @State private var selectedExcludedIDs = Set<String>()
     @State private var holdDurationText = ""
     @State private var doubleTapWindowText = ""
+    @State private var maxClipCountText = ""
+    @State private var maxAgeDaysText = ""
     @FocusState private var holdDurationFocused: Bool
     @FocusState private var doubleTapWindowFocused: Bool
+    @FocusState private var maxClipCountFocused: Bool
+    @FocusState private var maxAgeDaysFocused: Bool
 
     var body: some View {
         Form {
+            generalSection
             shortcutsSection
             doubleTapSection
             mouseSection
             holdDurationSection
             excludedAppsSection
+            hudSection
+            retentionSection
             exportSection
+            vaultMaintenanceSection
             debugSection
         }
         .formStyle(.grouped)
         .padding(12)
-        .frame(width: 480, height: 680)
+        .frame(width: 480, height: 760)
         .onAppear {
             holdDurationText = "\(settings.maxHoldDurationMs)"
             doubleTapWindowText = "\(settings.doubleTapWindowMs)"
+            launchAtLogin.refresh()
         }
         .onDisappear {
             commitHoldDurationText()
             commitDoubleTapWindowText()
+            commitMaxClipCountText()
+            commitMaxAgeDaysText()
+        }
+        .onChange(of: appearsActive) { _, active in
+            if active {
+                launchAtLogin.refresh()
+            }
         }
         .onChange(of: settings.doubleShiftEnabled) { _, _ in
             NotificationCenter.default.post(name: .zincShiftFilterSettingsDidChange, object: nil)
         }
         .onChange(of: settings.triggerKey) { _, _ in
             NotificationCenter.default.post(name: .zincShiftFilterSettingsDidChange, object: nil)
+        }
+    }
+
+    private var generalSection: some View {
+        Section {
+            Toggle(
+                "Launch at login",
+                isOn: Binding(
+                    get: { launchAtLogin.isEnabled },
+                    set: { launchAtLogin.setEnabled($0) }
+                )
+            )
+            Text("Starts Zinc automatically when you log in to macOS so double-tap capture is always available.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if launchAtLogin.requiresApproval {
+                Text("Registered, but macOS still needs approval in Login Items.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Open Login Items…") {
+                    launchAtLogin.openLoginItemsSettings()
+                }
+            }
+
+            if let message = launchAtLogin.lastErrorMessage {
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        } header: {
+            Text("General")
         }
     }
 
@@ -49,10 +105,12 @@ struct SettingsView: View {
                 Spacer()
                 HotkeyRecorderButton()
             }
+            .accessibilityElement(children: .combine)
             Text("Opens the saved-clips panel from anywhere. If registration fails, another app may already use this shortcut.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityHidden(true)
         } header: {
             Text("Shortcuts")
         }
@@ -61,10 +119,12 @@ struct SettingsView: View {
     private var doubleTapSection: some View {
         Section {
             Toggle("Enable double-tap capture", isOn: $settings.doubleShiftEnabled)
+                .accessibilityHint("Quickly tap a modifier key twice to capture the current selection.")
             Text("Quickly tap a modifier key twice to capture the current selection.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityHidden(true)
 
             if settings.doubleShiftEnabled {
                 Picker("Trigger key", selection: $settings.triggerKey) {
@@ -82,6 +142,8 @@ struct SettingsView: View {
                         .monospacedDigit()
                         .frame(width: 72)
                         .focused($doubleTapWindowFocused)
+                        .accessibilityLabel("Double-tap window")
+                        .accessibilityValue("\(doubleTapWindowText) milliseconds")
                         .onSubmit { commitDoubleTapWindowText() }
                         .onChange(of: doubleTapWindowText) { _, newValue in
                             let filtered = newValue.filter(\.isNumber)
@@ -96,6 +158,7 @@ struct SettingsView: View {
                         }
                     Text("ms")
                         .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                 }
                 Slider(
                     value: Binding(
@@ -112,6 +175,7 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityHidden(true)
             }
         } header: {
             Text("Double-Tap Capture")
@@ -121,10 +185,12 @@ struct SettingsView: View {
     private var mouseSection: some View {
         Section {
             Toggle("Ignore Shift while a mouse button is held", isOn: $settings.ignoreMouseDown)
+                .accessibilityHint("Prevents false captures during Shift+drag resize in design tools like Figma.")
             Text("Prevents false captures during Shift+drag resize in design tools like Figma.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityHidden(true)
         } header: {
             Text("Mouse")
         }
@@ -133,10 +199,12 @@ struct SettingsView: View {
     private var holdDurationSection: some View {
         Section {
             Toggle("Require short modifier taps", isOn: $settings.requireShortTaps)
+                .accessibilityHint("Longer holds will not arm double-tap capture.")
             Text("Longer holds (for example constraining proportions) will not arm double-tap capture.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityHidden(true)
 
             if settings.requireShortTaps {
                 HStack(spacing: 6) {
@@ -148,6 +216,8 @@ struct SettingsView: View {
                         .monospacedDigit()
                         .frame(width: 72)
                         .focused($holdDurationFocused)
+                        .accessibilityLabel("Max hold")
+                        .accessibilityValue("\(holdDurationText) milliseconds")
                         .onSubmit { commitHoldDurationText() }
                         .onChange(of: holdDurationText) { _, newValue in
                             let filtered = newValue.filter(\.isNumber)
@@ -162,6 +232,7 @@ struct SettingsView: View {
                         }
                     Text("ms")
                         .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                 }
                 Slider(
                     value: Binding(
@@ -189,9 +260,10 @@ struct SettingsView: View {
                 List(selection: $selectedExcludedIDs) {
                     ForEach(settings.excludedBundleIDs, id: \.self) { bundleID in
                         HStack(spacing: 10) {
-                            Image(nsImage: settings.appIcon(for: bundleID))
+                            Image(nsImage: AppIconCache.icon(forBundleID: bundleID))
                                 .resizable()
                                 .frame(width: 24, height: 24)
+                                .accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(settings.displayName(for: bundleID))
                                 Text(bundleID)
@@ -200,6 +272,8 @@ struct SettingsView: View {
                                     .lineLimit(1)
                             }
                         }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel("\(settings.displayName(for: bundleID)), \(bundleID)")
                         .tag(bundleID)
                     }
                 }
@@ -228,13 +302,139 @@ struct SettingsView: View {
         }
     }
 
+
+    private var vaultMaintenanceSection: some View {
+        Section {
+            Button("Reindex from Vault…") {
+                NotificationCenter.default.post(name: .zincReindexFromVault, object: nil)
+            }
+            Button("Export Archive…") {
+                NotificationCenter.default.post(name: .zincExportArchive, object: nil)
+            }
+            Button("Import Archive…") {
+                NotificationCenter.default.post(name: .zincImportArchive, object: nil)
+            }
+
+            Text("Reindex rebuilds clips.json from Markdown front matter (merge by id). Export packs the vault plus index; import restores both.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Text("Zinc does not watch the vault for external edits (for example in Obsidian). After changing Markdown files outside Zinc, use Reindex from Vault to refresh the panel.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        } header: {
+            Text("Vault")
+        }
+    }
+
+    private var retentionSection: some View {
+        Section {
+            HStack(spacing: 6) {
+                Text("Max clips")
+                Spacer()
+                TextField("", text: $maxClipCountText)
+                    .textFieldStyle(.roundedBorder)
+                    .multilineTextAlignment(.trailing)
+                    .monospacedDigit()
+                    .frame(width: 72)
+                    .focused($maxClipCountFocused)
+                    .onSubmit { commitMaxClipCountText() }
+                    .onChange(of: maxClipCountText) { _, newValue in
+                        let filtered = newValue.filter(\.isNumber)
+                        if filtered != newValue {
+                            maxClipCountText = filtered
+                        }
+                    }
+                    .onChange(of: maxClipCountFocused) { _, focused in
+                        if !focused {
+                            commitMaxClipCountText()
+                        }
+                    }
+            }
+            Text("0 keeps unlimited history. Oldest clips are removed first when the limit is exceeded.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: 6) {
+                Text("Max age")
+                Spacer()
+                TextField("", text: $maxAgeDaysText)
+                    .textFieldStyle(.roundedBorder)
+                    .multilineTextAlignment(.trailing)
+                    .monospacedDigit()
+                    .frame(width: 72)
+                    .focused($maxAgeDaysFocused)
+                    .onSubmit { commitMaxAgeDaysText() }
+                    .onChange(of: maxAgeDaysText) { _, newValue in
+                        let filtered = newValue.filter(\.isNumber)
+                        if filtered != newValue {
+                            maxAgeDaysText = filtered
+                        }
+                    }
+                    .onChange(of: maxAgeDaysFocused) { _, focused in
+                        if !focused {
+                            commitMaxAgeDaysText()
+                        }
+                    }
+                Text("days")
+                    .foregroundStyle(.secondary)
+            }
+            Text("0 disables age-based cleanup. Index text is capped (~4 KB per clip); full content stays in the vault.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        } header: {
+            Text("Retention")
+        }
+    }
+
+    private var hudSection: some View {
+        Section {
+            Toggle("Show save confirmation", isOn: $hudSettings.hudEnabled)
+            Toggle("Play sound on save", isOn: $hudSettings.soundEnabled)
+
+            Picker("Position", selection: $hudSettings.corner) {
+                ForEach(HUDCorner.allCases) { corner in
+                    Text(corner.displayName).tag(corner)
+                }
+            }
+            .disabled(!hudSettings.hudEnabled)
+
+            HStack(spacing: 6) {
+                Text("Duration")
+                Spacer()
+                Text(String(format: "%.1f s", hudSettings.durationSeconds))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            Slider(
+                value: $hudSettings.durationSeconds,
+                in: HUDSettings.minDuration...HUDSettings.maxDuration,
+                step: 0.1
+            )
+            .disabled(!hudSettings.hudEnabled)
+
+            Text("⌘-click the confirmation pill to open that clip in the panel. Reduce Motion uses a cross-fade instead of the expand animation.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        } header: {
+            Text("Save Confirmation")
+        }
+    }
+
     private var exportSection: some View {
         Section {
             Toggle("Download remote images", isOn: $exportSettings.downloadRemoteImages)
+                .accessibilityHint("Fetches HTTP images from captured HTML and saves them locally. Off by default for privacy.")
             Text("When enabled, Zinc fetches HTTP(S) images referenced in captured HTML and saves them locally. Off by default for privacy.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityHidden(true)
         } header: {
             Text("Export")
         }
@@ -246,10 +446,12 @@ struct SettingsView: View {
                 get: { ZincLogger.fileLoggingEnabled },
                 set: { ZincLogger.fileLoggingEnabled = $0 }
             ))
+            .accessibilityHint("When enabled, logs are written asynchronously with rotation.")
             Text("Off by default. When enabled, logs are written asynchronously with rotation (~1 MB).")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityHidden(true)
         } header: {
             Text("Diagnostics")
         }
@@ -271,6 +473,32 @@ struct SettingsView: View {
         }
         settings.doubleTapWindowMs = value
         doubleTapWindowText = "\(settings.doubleTapWindowMs)"
+    }
+
+    private func commitMaxClipCountText() {
+        guard let value = Int(maxClipCountText) else {
+            maxClipCountText = "\(retentionSettings.maxClipCount)"
+            return
+        }
+        let previous = retentionSettings.maxClipCount
+        retentionSettings.maxClipCount = value
+        maxClipCountText = "\(retentionSettings.maxClipCount)"
+        if retentionSettings.maxClipCount != previous {
+            ClipStore.shared.applyRetentionPolicyFromSettings()
+        }
+    }
+
+    private func commitMaxAgeDaysText() {
+        guard let value = Int(maxAgeDaysText) else {
+            maxAgeDaysText = "\(retentionSettings.maxAgeDays)"
+            return
+        }
+        let previous = retentionSettings.maxAgeDays
+        retentionSettings.maxAgeDays = value
+        maxAgeDaysText = "\(retentionSettings.maxAgeDays)"
+        if retentionSettings.maxAgeDays != previous {
+            ClipStore.shared.applyRetentionPolicyFromSettings()
+        }
     }
 
     private func addApplication() {
@@ -313,6 +541,13 @@ private struct HotkeyRecorderButton: View {
             }
         }
         .buttonStyle(.bordered)
+        .accessibilityLabel("Show clip panel shortcut")
+        .accessibilityValue(
+            recorder.isRecording
+                ? "Recording, press a shortcut"
+                : shortcutSettings.panelHotKey.displayString
+        )
+        .accessibilityHint("Records a new global shortcut for opening the clip panel")
         .onDisappear {
             recorder.stopRecording()
         }
@@ -363,7 +598,7 @@ final class SettingsWindowController: NSWindowController {
 
     private init() {
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 480, height: 680),
+            contentRect: NSRect(x: 0, y: 0, width: 480, height: 760),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
@@ -389,4 +624,5 @@ final class SettingsWindowController: NSWindowController {
 
 extension Notification.Name {
     static let zincShiftFilterSettingsDidChange = Notification.Name("ZincShiftFilterSettingsDidChange")
+    static let zincUndoDeleteRequested = Notification.Name("ZincUndoDeleteRequested")
 }

@@ -3,13 +3,13 @@ import Foundation
 public final class ClipJSONStore: ObservableObject {
     @Published public private(set) var clips: [Clip] = []
 
-    private let fileURL: URL
+    private let indexFile: ClipIndexFile
 
     public init(filename: String = "clips.json", subdirectory: String = "Zinc") {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         let directory = appSupport.appendingPathComponent(subdirectory, isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        fileURL = directory.appendingPathComponent(filename)
+        indexFile = ClipIndexFile(directoryURL: directory, filename: filename)
         load()
     }
 
@@ -32,7 +32,7 @@ public final class ClipJSONStore: ObservableObject {
             }
         }
 
-        clips = byID.values.sorted { $0.savedAt > $1.savedAt }
+        clips = byID.values.sorted(by: Clip.displayOrder)
         save()
     }
 
@@ -61,24 +61,20 @@ public final class ClipJSONStore: ObservableObject {
     }
 
     private func load() {
-        guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
-        do {
-            let data = try Data(contentsOf: fileURL)
-            clips = try ClipCodec.decode(data)
-        } catch {
+        switch indexFile.load() {
+        case .missing:
+            break
+        case .loaded(let loaded):
+            clips = loaded
+        case .corrupt(let preservedURL):
+            NSLog("Zinc: failed to load clips cache; preserved corrupt index at \(preservedURL.path)")
             clips = []
         }
     }
 
     private func save() {
         do {
-            let data = try ClipCodec.encode(clips)
-            let tempURL = fileURL.appendingPathExtension("tmp")
-            try data.write(to: tempURL, options: .atomic)
-            if FileManager.default.fileExists(atPath: fileURL.path) {
-                try FileManager.default.removeItem(at: fileURL)
-            }
-            try FileManager.default.moveItem(at: tempURL, to: fileURL)
+            try indexFile.save(clips)
         } catch {
             NSLog("Zinc: failed to save clips cache: \(error)")
         }

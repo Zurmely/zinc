@@ -10,6 +10,8 @@ public struct Clip: Identifiable, Codable, Equatable, Hashable, Sendable {
     public let pageURL: String?
     public let pageTitle: String?
     public var markdownPath: String?
+    /// Favorite/pin; missing in legacy index JSON → false.
+    public var isPinned: Bool
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -21,6 +23,7 @@ public struct Clip: Identifiable, Codable, Equatable, Hashable, Sendable {
         case pageURL
         case pageTitle
         case markdownPath
+        case isPinned
     }
 
     public init(
@@ -32,7 +35,8 @@ public struct Clip: Identifiable, Codable, Equatable, Hashable, Sendable {
         bundleID: String,
         pageURL: String? = nil,
         pageTitle: String? = nil,
-        markdownPath: String? = nil
+        markdownPath: String? = nil,
+        isPinned: Bool = false
     ) {
         self.id = id
         self.text = text
@@ -43,6 +47,7 @@ public struct Clip: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.pageURL = pageURL
         self.pageTitle = pageTitle
         self.markdownPath = markdownPath
+        self.isPinned = isPinned
     }
 
     public init(from decoder: Decoder) throws {
@@ -56,6 +61,15 @@ public struct Clip: Identifiable, Codable, Equatable, Hashable, Sendable {
         pageURL = try container.decodeIfPresent(String.self, forKey: .pageURL)
         pageTitle = try container.decodeIfPresent(String.self, forKey: .pageTitle)
         markdownPath = try container.decodeIfPresent(String.self, forKey: .markdownPath)
+        isPinned = try container.decodeIfPresent(Bool.self, forKey: .isPinned) ?? false
+    }
+
+    /// Pinned clips first, then newest `savedAt`.
+    public static func displayOrder(_ lhs: Clip, _ rhs: Clip) -> Bool {
+        if lhs.isPinned != rhs.isPinned {
+            return lhs.isPinned && !rhs.isPinned
+        }
+        return lhs.savedAt > rhs.savedAt
     }
 
     public var preview: String {
@@ -76,9 +90,10 @@ public struct Clip: Identifiable, Codable, Equatable, Hashable, Sendable {
         return appName
     }
 
-    /// Lowercased, joined fields used for panel search filtering.
+    /// Joined searchable fields. Matching should use `localizedStandardContains`
+    /// (case- and diacritic-insensitive) rather than lowercasing this blob.
     public var searchBlob: String {
-        [text, appName, pageTitle ?? "", pageURL ?? ""].joined(separator: "\n").lowercased()
+        [text, appName, pageTitle ?? "", pageURL ?? ""].joined(separator: "\n")
     }
 
     public func withMarkdownPath(_ path: String) -> Clip {

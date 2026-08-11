@@ -19,13 +19,13 @@ struct MarkdownPreviewView: View {
     private func blockView(_ block: MarkdownDocument.Block) -> some View {
         switch block {
         case .heading(let level, let text):
-            Text(attributedInline(text))
+            Text(MarkdownInline.attributed(text))
                 .font(headingFont(level: level))
                 .fontWeight(.semibold)
                 .fixedSize(horizontal: false, vertical: true)
 
         case .paragraph(let text):
-            Text(attributedInline(text))
+            Text(MarkdownInline.attributed(text))
                 .font(.body)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -34,7 +34,7 @@ struct MarkdownPreviewView: View {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                     HStack(alignment: .top, spacing: 8) {
                         Text("•")
-                        Text(attributedInline(item))
+                        Text(MarkdownInline.attributed(item))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -46,7 +46,7 @@ struct MarkdownPreviewView: View {
                     HStack(alignment: .top, spacing: 8) {
                         Text("\(index + 1).")
                             .monospacedDigit()
-                        Text(attributedInline(item))
+                        Text(MarkdownInline.attributed(item))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -57,7 +57,7 @@ struct MarkdownPreviewView: View {
                 Rectangle()
                     .fill(Color.secondary.opacity(0.4))
                     .frame(width: 3)
-                Text(attributedInline(text))
+                Text(MarkdownInline.attributed(text))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -78,7 +78,7 @@ struct MarkdownPreviewView: View {
                 ForEach(Array(rows.enumerated()), id: \.offset) { rowIndex, row in
                     HStack(spacing: 0) {
                         ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
-                            Text(attributedInline(cell))
+                            Text(MarkdownInline.attributed(cell))
                                 .font(rowIndex == 0 ? .caption.weight(.semibold) : .caption)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 6)
@@ -98,12 +98,12 @@ struct MarkdownPreviewView: View {
             .clipShape(RoundedRectangle(cornerRadius: 8))
 
         case .image(let relativePath, let alt):
-            if let image = loadImage(relativePath: relativePath) {
-                Image(nsImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxHeight: 240)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
+            if let imageURL = resolvedImageURL(relativePath: relativePath) {
+                AsyncMarkdownImageView(
+                    url: imageURL,
+                    maxPixelSize: 480 * (NSScreen.main?.backingScaleFactor ?? 2.0),
+                    alt: alt.isEmpty ? relativePath : alt
+                )
             } else {
                 Label(alt.isEmpty ? relativePath : alt, systemImage: "photo")
                     .font(.caption)
@@ -124,27 +124,44 @@ struct MarkdownPreviewView: View {
         }
     }
 
-    private func attributedInline(_ text: String) -> AttributedString {
-        if let attributed = try? AttributedString(
-            markdown: text,
-            options: AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        ) {
-            return attributed
-        }
-        return AttributedString(text)
-    }
-
-    private func loadImage(relativePath: String) -> NSImage? {
+    private func resolvedImageURL(relativePath: String) -> URL? {
         guard let markdownBaseURL else { return nil }
-        let imageURL: URL
         if relativePath.hasPrefix("/") {
-            imageURL = URL(fileURLWithPath: relativePath)
-        } else if relativePath.hasPrefix("http://") || relativePath.hasPrefix("https://") {
-            return nil
-        } else {
-            imageURL = markdownBaseURL.deletingLastPathComponent().appendingPathComponent(relativePath)
+            return URL(fileURLWithPath: relativePath)
         }
-        let scale = NSScreen.main?.backingScaleFactor ?? 2.0
-        return ImageThumbnailCache.thumbnail(at: imageURL, maxPixelSize: 480 * scale)
+        if relativePath.hasPrefix("http://") || relativePath.hasPrefix("https://") {
+            return nil
+        }
+        return markdownBaseURL.deletingLastPathComponent().appendingPathComponent(relativePath)
+    }
+}
+
+private struct AsyncMarkdownImageView: View {
+    let url: URL
+    let maxPixelSize: CGFloat
+    let alt: String
+    @State private var image: NSImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(nsImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxHeight: 240)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+            } else {
+                Label(alt, systemImage: "photo")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .task(id: "\(url.path)|\(Int(maxPixelSize))") {
+            if let cached = ImageThumbnailCache.cachedThumbnail(at: url, maxPixelSize: maxPixelSize) {
+                image = cached
+                return
+            }
+            image = await ImageThumbnailCache.thumbnail(at: url, maxPixelSize: maxPixelSize)
+        }
     }
 }

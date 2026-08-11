@@ -1,4 +1,5 @@
 import Foundation
+import ZincCore
 
 struct MarkdownDocument {
     enum Block: Equatable {
@@ -63,6 +64,12 @@ struct MarkdownDocument {
         return MarkdownDocument(frontMatter: frontMatter, blocks: blocks)
     }
 
+    /// Markdown body with YAML front matter removed.
+    static func body(from fileContents: String) -> String {
+        let (_, body) = splitFrontMatter(fileContents)
+        return body.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     static func fallback(from text: String) -> MarkdownDocument {
         MarkdownDocument(frontMatter: [:], blocks: [.paragraph(text)])
     }
@@ -80,7 +87,7 @@ struct MarkdownDocument {
             if let separator = line.firstIndex(of: ":") {
                 let key = String(line[..<separator]).trimmingCharacters(in: .whitespaces)
                 let value = String(line[line.index(after: separator)...]).trimmingCharacters(in: .whitespaces)
-                frontMatter[key] = value.trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+                frontMatter[key] = YamlEscape.unescape(value)
             }
             index += 1
         }

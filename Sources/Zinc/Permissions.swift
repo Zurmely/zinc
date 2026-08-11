@@ -55,8 +55,14 @@ enum Permissions {
         ]
         for string in urls {
             if let url = URL(string: string), NSWorkspace.shared.open(url) {
+                NotificationCenter.default.post(name: .zincAccessibilitySettingsOpened, object: nil)
                 return
             }
         }
     }
+}
+
+extension Notification.Name {
+    /// Posted when the user is sent to System Settings → Accessibility so monitors can re-check promptly.
+    static let zincAccessibilitySettingsOpened = Notification.Name("ZincAccessibilitySettingsOpened")
 }

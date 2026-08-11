@@ -1,14 +1,23 @@
 import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
+import Combine
 import Foundation
 import ZincCore
 
+extension Notification.Name {
+    static let zincMonitoringStateDidChange = Notification.Name("ZincMonitoringStateDidChange")
+}
+
 /// Detects a clean double-tap of a modifier key via NSEvent monitors.
-final class ShiftShiftMonitor {
+final class ShiftShiftMonitor: ObservableObject {
+    static let shared = ShiftShiftMonitor()
+
     private var globalMonitor: Any?
     private var localMonitor: Any?
     private var accessibilityPollTimer: Timer?
+    private var accessibilityObservers: [NSObjectProtocol] = []
+    private var isStarted = false
 
     private var previousModifierDown = false
     private var armedUntil: Date?
@@ -17,36 +26,59 @@ final class ShiftShiftMonitor {
     private var isCapturing = false
     private var modifierPressStartedAt: Date?
 
-    private let accessibilityPollInterval: TimeInterval = 5.0
+    /// Fast poll while waiting for a grant; backs off to this ceiling when still denied.
+    private let accessibilityFastPollInterval: TimeInterval = 1.0
+    private let accessibilitySlowPollInterval: TimeInterval = 30.0
+    private var accessibilityBackoffInterval: TimeInterval = 1.0
 
     var onDoubleShift: (() -> Void)?
     var onMonitoringBecameActive: (() -> Void)?
-    private(set) var isMonitoring = false
+
+    /// True when global/local flag monitors are installed and receiving events.
+    @Published private(set) var isMonitoring = false
+    /// True when double-tap capture is enabled but Accessibility permission is missing.
+    @Published private(set) var isBlockedByAccessibility = false
+
     private var wasWaitingForPermission = false
 
     private var settings: ShiftFilterSettings { .shared }
 
+    private init() {}
+
     func start() {
         wasWaitingForPermission = !Permissions.isAccessibilityTrusted
+        isStarted = true
         installMonitorsIfPossible()
-        startAccessibilityPollingIfNeeded()
+        beginAccessibilityObservation()
+        refreshAccessibilityState(resetBackoff: true)
+        publishState()
     }
 
     func stop() {
-        accessibilityPollTimer?.invalidate()
-        accessibilityPollTimer = nil
+        isStarted = false
+        endAccessibilityObservation()
+        stopAccessibilityPolling()
         removeMonitors()
+        publishState()
+    }
+
+    /// Re-check Accessibility (public entry for Settings / menu actions).
+    func refreshAccessibilityState() {
+        refreshAccessibilityState(resetBackoff: true)
     }
 
     private func installMonitorsIfPossible() {
-        guard globalMonitor == nil else { return }
+        guard globalMonitor == nil else {
+            publishState()
+            return
+        }
         guard settings.doubleShiftEnabled else {
-            isMonitoring = false
+            publishState()
             return
         }
         guard Permissions.isAccessibilityTrusted else {
-            isMonitoring = false
             ZincLogger.info("Accessibility not trusted — modifier monitor deferred")
+            publishState()
             return
         }
 
@@ -61,18 +93,17 @@ final class ShiftShiftMonitor {
             return event
         }
 
-        isMonitoring = globalMonitor != nil
+        // Permission granted and monitors live — no repeating timer needed.
+        stopAccessibilityPolling()
 
-        if isMonitoring {
-            stopAccessibilityPolling()
-        }
-
-        if isMonitoring && wasWaitingForPermission {
+        if wasWaitingForPermission {
             wasWaitingForPermission = false
             DispatchQueue.main.async { [weak self] in
                 self?.onMonitoringBecameActive?()
             }
         }
+
+        publishState()
     }
 
     private func removeMonitors() {
@@ -84,31 +115,147 @@ final class ShiftShiftMonitor {
         }
         globalMonitor = nil
         localMonitor = nil
-        isMonitoring = false
-        startAccessibilityPollingIfNeeded()
+        publishState()
     }
 
-    private func startAccessibilityPollingIfNeeded() {
-        guard accessibilityPollTimer == nil else { return }
-        guard !Permissions.isAccessibilityTrusted || globalMonitor == nil else { return }
+    /// Re-check trust on the events that can correlate with a permission change.
+    private func beginAccessibilityObservation() {
+        guard accessibilityObservers.isEmpty else { return }
 
-        accessibilityPollTimer = Timer.scheduledTimer(withTimeInterval: accessibilityPollInterval, repeats: true) { [weak self] _ in
-            guard let self else { return }
-            if Permissions.isAccessibilityTrusted {
-                if self.globalMonitor == nil, self.settings.doubleShiftEnabled {
-                    self.wasWaitingForPermission = true
-                    self.installMonitorsIfPossible()
-                }
-            } else if self.globalMonitor != nil {
-                self.removeMonitors()
-                self.wasWaitingForPermission = true
+        let center = NotificationCenter.default
+        let workspace = NSWorkspace.shared.notificationCenter
+        let distributed = DistributedNotificationCenter.default()
+
+        // Returning to Zinc / opening Settings / wake → re-check and briefly poll fast.
+        let handleFocusOrWake: (Notification) -> Void = { [weak self] _ in
+            self?.refreshAccessibilityState(resetBackoff: true)
+        }
+        // App switches are cheap one-shots; do not reset backoff (avoids 1 Hz forever while denied).
+        let handleAppActivate: (Notification) -> Void = { [weak self] _ in
+            self?.refreshAccessibilityState(resetBackoff: false)
+        }
+        // Trust DB can lag the distributed notification by a beat.
+        let handleDistributed: (Notification) -> Void = { [weak self] _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                self?.refreshAccessibilityState(resetBackoff: true)
             }
+        }
+
+        accessibilityObservers = [
+            center.addObserver(
+                forName: NSApplication.didBecomeActiveNotification,
+                object: nil,
+                queue: .main,
+                using: handleFocusOrWake
+            ),
+            center.addObserver(
+                forName: .zincAccessibilitySettingsOpened,
+                object: nil,
+                queue: .main,
+                using: handleFocusOrWake
+            ),
+            workspace.addObserver(
+                forName: NSWorkspace.didWakeNotification,
+                object: nil,
+                queue: .main,
+                using: handleFocusOrWake
+            ),
+            workspace.addObserver(
+                forName: NSWorkspace.didActivateApplicationNotification,
+                object: nil,
+                queue: .main,
+                using: handleAppActivate
+            ),
+            distributed.addObserver(
+                forName: Notification.Name("com.apple.accessibility.api"),
+                object: nil,
+                queue: .main,
+                using: handleDistributed
+            ),
+        ]
+    }
+
+    private func endAccessibilityObservation() {
+        let center = NotificationCenter.default
+        let workspace = NSWorkspace.shared.notificationCenter
+        let distributed = DistributedNotificationCenter.default()
+        for observer in accessibilityObservers {
+            center.removeObserver(observer)
+            workspace.removeObserver(observer)
+            distributed.removeObserver(observer)
+        }
+        accessibilityObservers.removeAll()
+    }
+
+    private func refreshAccessibilityState(resetBackoff: Bool) {
+        guard isStarted else { return }
+
+        if Permissions.isAccessibilityTrusted {
+            accessibilityBackoffInterval = accessibilityFastPollInterval
+            stopAccessibilityPolling()
+            if globalMonitor == nil, settings.doubleShiftEnabled {
+                wasWaitingForPermission = true
+                installMonitorsIfPossible()
+            } else {
+                publishState()
+            }
+            return
+        }
+
+        if globalMonitor != nil {
+            removeMonitors()
+            wasWaitingForPermission = true
+        } else {
+            publishState()
+        }
+
+        if resetBackoff {
+            accessibilityBackoffInterval = accessibilityFastPollInterval
+            stopAccessibilityPolling()
+        }
+        scheduleAccessibilityBackoffPoll()
+    }
+
+    /// While denied, one-shot poll with exponential backoff (1s → 30s). No timer once trusted.
+    private func scheduleAccessibilityBackoffPoll() {
+        guard isStarted else { return }
+        guard !Permissions.isAccessibilityTrusted else {
+            stopAccessibilityPolling()
+            return
+        }
+        guard accessibilityPollTimer == nil else { return }
+
+        let interval = min(max(accessibilityBackoffInterval, accessibilityFastPollInterval), accessibilitySlowPollInterval)
+        accessibilityPollTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: false) { [weak self] _ in
+            guard let self else { return }
+            self.accessibilityPollTimer = nil
+            if Permissions.isAccessibilityTrusted {
+                self.refreshAccessibilityState(resetBackoff: false)
+                return
+            }
+            self.accessibilityBackoffInterval = min(
+                self.accessibilityBackoffInterval * 2,
+                self.accessibilitySlowPollInterval
+            )
+            self.scheduleAccessibilityBackoffPoll()
         }
     }
 
     private func stopAccessibilityPolling() {
         accessibilityPollTimer?.invalidate()
         accessibilityPollTimer = nil
+    }
+
+    private func publishState() {
+        let monitoring = globalMonitor != nil
+        let blocked = settings.doubleShiftEnabled && !Permissions.isAccessibilityTrusted
+        let changed = monitoring != isMonitoring || blocked != isBlockedByAccessibility
+
+        isMonitoring = monitoring
+        isBlockedByAccessibility = blocked
+
+        guard changed else { return }
+        NotificationCenter.default.post(name: .zincMonitoringStateDidChange, object: self)
     }
 
     private func handle(_ event: NSEvent) {
@@ -251,13 +398,13 @@ final class ShiftShiftMonitor {
                         switch result {
                         case .success:
                             guard indexSaved else { return }
-                            SaveHUD.show(text: clip.preview, source: clip.contextLabel, clipID: clip.id)
+                            SaveHUD.show(text: clip.preview, clipID: clip.id)
                         case .failure(let error):
                             ErrorReporter.report(error)
                         }
                     }
                 case .deduplicated(let existingID):
-                    SaveHUD.showAlreadySaved(text: clip.preview, source: clip.contextLabel, clipID: existingID)
+                    SaveHUD.showAlreadySaved(text: clip.preview, clipID: existingID)
                 }
                 self.onDoubleShift?()
             }

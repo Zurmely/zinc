@@ -5,15 +5,19 @@ import ZincCore
 final class ClipPanelController: NSWindowController, NSWindowDelegate {
     static let shared = ClipPanelController()
 
+    private static let panelSize = NSSize(width: 900, height: 560)
+
     private var previousApp: NSRunningApplication?
     private var localKeyMonitor: Any?
     private var hostingView: NSHostingView<ClipListView>?
     private let viewModel = ClipPanelViewModel()
     private var openedAt: Date?
+    private var hasRestoredFrame = false
 
     private init() {
+        let defaultRect = NSRect(origin: .zero, size: PanelGeometry.defaultSize)
         let panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 900, height: 560),
+            contentRect: NSRect(origin: .zero, size: Self.panelSize),
             styleMask: [.titled, .fullSizeContentView, .closable],
             backing: .buffered,
             defer: false
@@ -31,6 +35,8 @@ final class ClipPanelController: NSWindowController, NSWindowDelegate {
         panel.titlebarAppearsTransparent = true
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
+        panel.minSize = PanelGeometry.minSize
+        panel.maxSize = PanelGeometry.maxSize
         panel.standardWindowButton(.closeButton)?.isHidden = true
         panel.standardWindowButton(.miniaturizeButton)?.isHidden = true
         panel.standardWindowButton(.zoomButton)?.isHidden = true
@@ -38,15 +44,26 @@ final class ClipPanelController: NSWindowController, NSWindowDelegate {
         super.init(window: panel)
         panel.delegate = self
 
+        panel.setFrameAutosaveName(PanelGeometry.frameAutosaveName)
+        hasRestoredFrame = panel.setFrameUsingName(PanelGeometry.frameAutosaveName)
+
         viewModel.onClose = { [weak self] in
             self?.closePanel()
         }
 
         let hosting = NSHostingView(rootView: ClipListView(viewModel: viewModel))
-        hosting.frame = NSRect(x: 0, y: 0, width: 900, height: 560)
+        hosting.frame = NSRect(origin: .zero, size: Self.panelSize)
         hosting.autoresizingMask = [.width, .height]
         panel.contentView = hosting
         hostingView = hosting
+
+        NotificationCenter.default.addObserver(
+            forName: .zincUndoDeleteRequested,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            _ = self?.viewModel.undoDelete()
+        }
     }
 
     @available(*, unavailable)
@@ -66,19 +83,10 @@ final class ClipPanelController: NSWindowController, NSWindowDelegate {
         guard let panel = window else { return }
 
         previousApp = NSWorkspace.shared.frontmostApplication
-
-        if let screen = NSScreen.main {
-            let screenFrame = screen.visibleFrame
-            let panelSize = panel.frame.size
-            let origin = NSPoint(
-                x: screenFrame.midX - panelSize.width / 2,
-                y: screenFrame.midY - panelSize.height / 2 + 40
-            )
-            panel.setFrame(NSRect(origin: origin, size: panelSize), display: true)
-        }
+        positionPanel(panel)
 
         viewModel.prepareForDisplay()
-        let clips = viewModel.filteredClips(from: ClipStore.shared.clips)
+        let clips = viewModel.filteredClips
         if let clipID, let index = clips.firstIndex(where: { $0.id == clipID }) {
             viewModel.selectOnly(index: index, in: clips)
             viewModel.isDetailExpanded = true
@@ -108,6 +116,10 @@ final class ClipPanelController: NSWindowController, NSWindowDelegate {
     func closePanel() {
         removeKeyMonitor()
         openedAt = nil
+        if let panel = window {
+            panel.saveFrame(usingName: PanelGeometry.frameAutosaveName)
+            hasRestoredFrame = true
+        }
         window?.orderOut(nil)
         viewModel.resetTransientState()
 
@@ -128,6 +140,40 @@ final class ClipPanelController: NSWindowController, NSWindowDelegate {
         }
     }
 
+    func windowDidResize(_ notification: Notification) {
+        window?.saveFrame(usingName: PanelGeometry.frameAutosaveName)
+        hasRestoredFrame = true
+    }
+
+    func windowDidMove(_ notification: Notification) {
+        window?.saveFrame(usingName: PanelGeometry.frameAutosaveName)
+        hasRestoredFrame = true
+    }
+
+    /// Keep an autosaved frame when it is still on-screen; otherwise center on the mouse's display.
+    private func positionPanel(_ panel: NSWindow) {
+        let size = clamp(panel.frame.size)
+        if hasRestoredFrame, PanelGeometry.isFrameOnScreen(panel.frame) {
+            // Respect the user's last position/size — do not recenter.
+            if panel.frame.size != size {
+                var frame = panel.frame
+                frame.size = size
+                panel.setFrame(frame, display: true)
+            }
+            return
+        }
+
+        let screen = PanelGeometry.screenContainingMouse()
+        panel.setFrame(PanelGeometry.centeredFrame(size: size, on: screen), display: true)
+    }
+
+    private func clamp(_ size: NSSize) -> NSSize {
+        NSSize(
+            width: min(PanelGeometry.maxSize.width, max(PanelGeometry.minSize.width, size.width)),
+            height: min(PanelGeometry.maxSize.height, max(PanelGeometry.minSize.height, size.height))
+        )
+    }
+
     private func installKeyMonitor() {
         removeKeyMonitor()
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -145,100 +191,142 @@ final class ClipPanelController: NSWindowController, NSWindowDelegate {
 }
 
 /// Shared state between the panel controller and SwiftUI view.
+@MainActor
 final class ClipPanelViewModel: ObservableObject {
-    @Published var searchText = ""
+    /// Raw search field text. Filtering is debounced via `debouncedQuery`.
+    @Published var selectedAppFilters: Set<String> = []
+    @Published var selectedContentTypeFilters: Set<String> = []
+
+    @Published var searchText = "" {
+        didSet { scheduleDebouncedQueryUpdate() }
+    }
+
+    /// Published once per query/clips change — views must not re-filter on read.
+    @Published private(set) var filteredClips: [Clip] = []
+
     @Published var selectedIDs: Set<UUID> = []
     @Published var focusedIndex = 0
     @Published var focusSearchToken = 0
     @Published var isDetailExpanded = false
+    @Published var deleteUndoMessage: String?
+    @Published var showDeleteUndoAffordance = false
 
     /// Anchor index for Shift-click / Shift-arrow range selection.
     private var selectionAnchorIndex = 0
+    private var undoBannerWorkItem: DispatchWorkItem?
+
+    private var debouncedQuery = ""
+    private var debounceTask: Task<Void, Never>?
+    private var filterTask: Task<Void, Never>?
+    private var filterGeneration = 0
+    private var clipsObserver: NSObjectProtocol?
+
+    private static let searchDebounceNanoseconds: UInt64 = 120_000_000
+    /// Histories at or above this size filter off the main thread.
+    private static let offMainFilterThreshold = 400
 
     var onClose: (() -> Void)?
 
+    init() {
+        filteredClips = ClipStore.shared.clips
+        clipsObserver = NotificationCenter.default.addObserver(
+            forName: .clipsDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.recomputeFilteredClips()
+            }
+        }
+    }
+
+    deinit {
+        if let clipsObserver {
+            NotificationCenter.default.removeObserver(clipsObserver)
+        }
+        debounceTask?.cancel()
+        filterTask?.cancel()
+    }
+
     func prepareForDisplay() {
+        debounceTask?.cancel()
+        filterTask?.cancel()
         searchText = ""
+        debouncedQuery = ""
         selectedIDs = []
         focusedIndex = 0
         selectionAnchorIndex = 0
         isDetailExpanded = false
+        // Keep undo affordance across reopen within the same session if still valid.
+        if !ClipStore.shared.canUndoDelete {
+            clearDeleteUndoAffordance()
+        }
     }
 
     func resetTransientState() {
+        debounceTask?.cancel()
+        filterTask?.cancel()
         searchText = ""
+        debouncedQuery = ""
         selectedIDs = []
         focusedIndex = 0
         selectionAnchorIndex = 0
         isDetailExpanded = false
+        filteredClips = []
     }
 
     /// Returns true if the event was handled (and should be swallowed).
     func handleKeyEvent(_ event: NSEvent) -> Bool {
         let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-
-        // Cmd+Q — quit.
-        if mods.contains(.command), event.charactersIgnoringModifiers == "q" {
-            NSApp.terminate(nil)
-            return true
-        }
-
-        // Esc — collapse expanded detail first, then close panel.
-        if event.keyCode == 53 {
-            if isDetailExpanded {
-                isDetailExpanded = false
-                return true
-            }
-            onClose?()
-            return true
+        guard let action = ClipPanelKeyPolicy.action(
+            keyCode: event.keyCode,
+            charactersIgnoringModifiers: event.charactersIgnoringModifiers,
+            command: mods.contains(.command),
+            shift: mods.contains(.shift),
+            hasActiveTextSelection: hasActiveTextSelection,
+            searchTextIsEmpty: searchText.isEmpty
+        ) else {
+            return false
         }
 
         let store = ClipStore.shared
-        let clips = filteredClips(from: store.clips)
+        let clips = filteredClips
 
-        // Tab — toggle expanded detail view.
-        if event.keyCode == 48, !mods.contains(.shift) {
+        switch action {
+        case .quit:
+            NSApp.terminate(nil)
+            return true
+        case .escape:
+            if isDetailExpanded {
+                isDetailExpanded = false
+            } else {
+                onClose?()
+            }
+            return true
+        case .toggleDetail:
             if !clips.isEmpty {
                 isDetailExpanded.toggle()
             }
             return true
-        }
-
-        switch event.keyCode {
-        case 125: // Down
-            moveFocus(by: 1, in: clips, extending: mods.contains(.shift))
+        case .moveFocus(let delta, let extending):
+            moveFocus(by: delta, in: clips, extending: extending)
             return true
-        case 126: // Up
-            moveFocus(by: -1, in: clips, extending: mods.contains(.shift))
+        case .jumpToEdge(let first, let extending):
+            let index = first ? 0 : max(clips.count - 1, 0)
+            moveFocus(to: index, in: clips, extending: extending)
             return true
-        case 36, 76: // Return
-            copySelectedAndClose(from: store, clips: clips)
+        case .copy(let plainText):
+            let format: ClipCopyFormat = plainText ? .plainText : .markdown
+            copySelectedAndClose(clips: clips, format: format)
             return true
-        case 51, 117: // Delete / Forward Delete
-            // macOS convention: Cmd+Delete removes items. Plain Delete edits search.
-            if mods.contains(.command) {
-                deleteSelected(from: store, clips: clips)
-                return true
-            }
-            return false
-        case 8: // C
-            if mods.contains(.command) {
-                // Let the system copy a partial text selection (detail preview / search field).
-                if hasActiveTextSelection {
-                    return false
-                }
-                copySelectedAndClose(from: store, clips: clips)
-                return true
-            }
-            return false
-        case 49: // Space — toggle multi-select on focused row when not typing a query space meaningfully
-            // Allow Space to toggle selection when search is empty (Spotlight/Finder-like).
-            if searchText.isEmpty, let clip = clipAtFocusedIndex(in: clips) {
+        case .delete:
+            deleteSelected(from: store, clips: clips)
+            return true
+        case .toggleMultiSelect:
+            if let clip = clipAtFocusedIndex(in: clips) {
                 toggleSelection(clip.id)
                 return true
             }
-            return false
-        default:
             return false
         }
     }
@@ -252,15 +340,78 @@ final class ClipPanelViewModel: ObservableObject {
         return textView.selectedRange().length > 0
     }
 
-    func filteredClips(from clips: [Clip]) -> [Clip] {
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !query.isEmpty else { return clips }
-        return clips.filter { $0.searchBlob.contains(query) }
+    private func scheduleDebouncedQueryUpdate() {
+        let trimmed = ClipSearch.normalizedQuery(searchText)
+        debounceTask?.cancel()
+
+        // Clearing the query should update immediately.
+        if trimmed.isEmpty {
+            debouncedQuery = ""
+            recomputeFilteredClips()
+            return
+        }
+
+        debounceTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: Self.searchDebounceNanoseconds)
+            guard let self, !Task.isCancelled else { return }
+            self.debouncedQuery = trimmed
+            self.recomputeFilteredClips()
+        }
+    }
+
+    private func recomputeFilteredClips() {
+        filterTask?.cancel()
+        filterGeneration += 1
+        let generation = filterGeneration
+        let query = debouncedQuery
+        let appFilters = selectedAppFilters
+        let typeFilters = selectedContentTypeFilters
+        let clips = ClipStore.shared.clips
+
+        let applyFacetFilters: ([Clip]) -> [Clip] = { input in
+            input.filter { clip in
+                if !appFilters.isEmpty, !appFilters.contains(clip.appName) {
+                    return false
+                }
+                if !typeFilters.isEmpty {
+                    let label = MarkdownPreviewStore.shared.document(for: clip).contentTypeLabel
+                    if !typeFilters.contains(label) {
+                        return false
+                    }
+                }
+                return true
+            }
+            .sorted(by: Clip.displayOrder)
+        }
+
+        guard !query.isEmpty else {
+            filteredClips = applyFacetFilters(clips)
+            return
+        }
+
+        if clips.count < Self.offMainFilterThreshold {
+            filteredClips = applyFacetFilters(ClipSearch.filter(clips, query: query))
+            return
+        }
+
+        filterTask = Task { @MainActor [weak self] in
+            let searched = await Task.detached(priority: .userInitiated) {
+                ClipSearch.filter(clips, query: query)
+            }.value
+            guard let self, !Task.isCancelled, generation == self.filterGeneration else { return }
+            self.filteredClips = applyFacetFilters(searched)
+        }
     }
 
     func moveFocus(by delta: Int, in clips: [Clip], extending: Bool = false) {
         guard !clips.isEmpty else { return }
-        focusedIndex = (focusedIndex + delta + clips.count) % clips.count
+        moveFocus(to: focusedIndex + delta, in: clips, extending: extending)
+    }
+
+    func moveFocus(to index: Int, in clips: [Clip], extending: Bool = false) {
+        guard !clips.isEmpty else { return }
+        // Clamp — never wrap. Wrapping breaks Shift-range selection at the edges.
+        focusedIndex = min(max(index, 0), clips.count - 1)
 
         if extending {
             selectRange(from: selectionAnchorIndex, to: focusedIndex, in: clips)
@@ -282,6 +433,24 @@ final class ClipPanelViewModel: ObservableObject {
         focusedIndex = index
         selectionAnchorIndex = index
         selectedIDs = [clips[index].id]
+    }
+
+    func toggleAppFilter(_ appName: String) {
+        if selectedAppFilters.contains(appName) {
+            selectedAppFilters.remove(appName)
+        } else {
+            selectedAppFilters.insert(appName)
+        }
+        recomputeFilteredClips()
+    }
+
+    func toggleContentTypeFilter(_ contentType: String) {
+        if selectedContentTypeFilters.contains(contentType) {
+            selectedContentTypeFilters.remove(contentType)
+        } else {
+            selectedContentTypeFilters.insert(contentType)
+        }
+        recomputeFilteredClips()
     }
 
     func toggleSelection(_ id: UUID) {
@@ -312,7 +481,10 @@ final class ClipPanelViewModel: ObservableObject {
         selectedIDs = Set(clips[lo...hi].map(\.id))
     }
 
-    func copySelectedAndClose(from store: ClipStore, clips: [Clip]) {
+    func copySelectedAndClose(
+        clips: [Clip],
+        format: ClipCopyFormat = .markdown
+    ) {
         let ids: [UUID]
         if !selectedIDs.isEmpty {
             ids = clips.filter { selectedIDs.contains($0.id) }.map(\.id)
@@ -322,11 +494,9 @@ final class ClipPanelViewModel: ObservableObject {
             return
         }
 
-        let texts = clips.filter { ids.contains($0.id) }.map(\.text)
-        guard !texts.isEmpty else { return }
-
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(texts.joined(separator: "\n"), forType: .string)
+        let selected = clips.filter { ids.contains($0.id) }
+        guard !selected.isEmpty else { return }
+        guard ClipCopy.writeToPasteboard(selected, format: format) else { return }
         onClose?()
     }
 
@@ -341,10 +511,14 @@ final class ClipPanelViewModel: ObservableObject {
         }
 
         let oldFocus = focusedIndex
-        store.remove(ids: ids)
+        let removedCount = store.remove(ids: ids)
+        guard removedCount > 0 else { return }
         selectedIDs.subtract(ids)
 
-        let remaining = filteredClips(from: store.clips)
+        // Ensure the published list is current before adjusting focus
+        // (clipsDidChange may hop via Task).
+        recomputeFilteredClips()
+        let remaining = filteredClips
         if remaining.isEmpty {
             focusedIndex = 0
             selectionAnchorIndex = 0
@@ -355,5 +529,41 @@ final class ClipPanelViewModel: ObservableObject {
                 selectedIDs = [remaining[focusedIndex].id]
             }
         }
+
+        presentDeleteUndoAffordance(count: removedCount)
+    }
+
+    @discardableResult
+    func undoDelete() -> Bool {
+        guard let restored = ClipStore.shared.undoLastDelete(), !restored.isEmpty else {
+            return false
+        }
+
+        recomputeFilteredClips()
+        let clips = filteredClips
+        if let first = restored.first, let index = clips.firstIndex(where: { $0.id == first.id }) {
+            selectOnly(index: index, in: clips)
+        }
+        clearDeleteUndoAffordance()
+        return true
+    }
+
+    private func presentDeleteUndoAffordance(count: Int) {
+        deleteUndoMessage = count == 1 ? "Deleted — Undo" : "Deleted \(count) — Undo"
+        showDeleteUndoAffordance = true
+
+        undoBannerWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            self?.clearDeleteUndoAffordance()
+        }
+        undoBannerWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: work)
+    }
+
+    private func clearDeleteUndoAffordance() {
+        undoBannerWorkItem?.cancel()
+        undoBannerWorkItem = nil
+        showDeleteUndoAffordance = false
+        deleteUndoMessage = nil
     }
 }

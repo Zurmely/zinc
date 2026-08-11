@@ -208,20 +208,6 @@ enum ContextResolver {
     }
 
     private static func log(_ message: String) {
-        NSLog("Zinc: %@", message)
-        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-            .appendingPathComponent("Zinc", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let logURL = dir.appendingPathComponent("debug.log")
-        let line = "\(ISO8601DateFormatter().string(from: Date()))  \(message)\n"
-        guard let data = line.data(using: .utf8) else { return }
-        if FileManager.default.fileExists(atPath: logURL.path),
-           let handle = try? FileHandle(forWritingTo: logURL) {
-            defer { try? handle.close() }
-            _ = try? handle.seekToEnd()
-            try? handle.write(contentsOf: data)
-        } else {
-            try? data.write(to: logURL)
-        }
+        ZincLogger.info(message)
     }
 }

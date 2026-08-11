@@ -14,11 +14,17 @@ public enum ClipCodec {
         return decoder
     }
 
+    /// Encodes clips inside a versioned envelope.
     public static func encode(_ clips: [Clip]) throws -> Data {
-        try makeEncoder().encode(clips)
+        try makeEncoder().encode(ClipIndexDocument(clips: clips))
     }
 
+    /// Decodes a versioned envelope, or a legacy bare `[Clip]` array for backward compatibility.
     public static func decode(_ data: Data) throws -> [Clip] {
-        try makeDecoder().decode([Clip].self, from: data)
+        let decoder = makeDecoder()
+        if let document = try? decoder.decode(ClipIndexDocument.self, from: data) {
+            return document.clips
+        }
+        return try decoder.decode([Clip].self, from: data)
     }
 }

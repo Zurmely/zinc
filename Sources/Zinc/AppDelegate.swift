@@ -1,9 +1,10 @@
 import AppKit
 import Carbon.HIToolbox
+import CoreSpotlight
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
-    private let shiftMonitor = ShiftShiftMonitor()
+    private let shiftMonitor = ShiftShiftMonitor.shared
     private let hotKeyCenter = HotKeyCenter()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -13,9 +14,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         observeVaultHealth()
         // Verify vault writability at launch so a missing/unmounted drive is visible immediately.
         _ = VaultSettings.ensureVaultExists(reportFailure: true)
-        updateStatusTooltip()
+        updateStatusItemAppearance()
         // Ask for Accessibility after monitors are wired (alert is async, single dialog).
         Permissions.requestAccessibilityIfNeeded()
+        // Offer recovery if clips.json was corrupt (quarantined on load).
+        ClipIndexRecoveryAlert.presentIfNeeded()
+        // Offer launch-at-login once Accessibility is already granted (never silently enable).
+        DispatchQueue.main.async {
+            LaunchAtLoginController.shared.promptIfAppropriate()
+        }
     }
 
     /// Accessory apps need an explicit main menu for Cmd+Q to work.
@@ -27,7 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let appMenu = NSMenu(title: "Zinc")
         appMenu.addItem(
             withTitle: "About Zinc",
-            action: nil,
+            action: #selector(showAbout),
             keyEquivalent: ""
         )
         appMenu.addItem(.separator())
@@ -47,6 +54,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let editMenuItem = NSMenuItem()
         mainMenu.addItem(editMenuItem)
         let editMenu = NSMenu(title: "Edit")
+        editMenu.addItem(withTitle: "Undo", action: #selector(undoDeleteFromMenu(_:)), keyEquivalent: "z")
+        editMenu.addItem(.separator())
         editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
         editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
@@ -56,7 +65,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.mainMenu = mainMenu
     }
 
+    @objc private func undoDeleteFromMenu(_ sender: Any?) {
+        // Prefer the panel’s undo path when it is open so selection restores correctly.
+        if ClipPanelController.shared.window?.isVisible == true {
+            NotificationCenter.default.post(name: .zincUndoDeleteRequested, object: nil)
+            return
+        }
+        _ = ClipStore.shared.undoLastDelete()
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
+        ClipStore.shared.flushPendingSavesSynchronously()
         shiftMonitor.stop()
         hotKeyCenter.unregister()
     }
@@ -71,35 +90,67 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.isVisible = true
 
         if let button = item.button {
-            let image = Self.menuBarImage()
-            button.image = image
-            button.image?.isTemplate = true
             button.setAccessibilityTitle("Zinc")
         }
 
+        statusItem = item
+        rebuildStatusMenu()
+        updateStatusItemAppearance()
+    }
+
+    private func rebuildStatusMenu() {
         let menu = NSMenu()
+
+        if shiftMonitor.isBlockedByAccessibility {
+            let status = NSMenuItem(
+                title: "Double-Shift inactive — Accessibility permission needed",
+                action: nil,
+                keyEquivalent: ""
+            )
+            status.isEnabled = false
+            menu.addItem(status)
+
+            menu.addItem(
+                withTitle: "Grant Accessibility Permission…",
+                action: #selector(fixAccessibility),
+                keyEquivalent: ""
+            )
+            menu.addItem(.separator())
+        }
+
         let panelItem = menu.addItem(withTitle: "Show Saved Clips", action: #selector(showPanel), keyEquivalent: "")
         applyPanelShortcut(to: panelItem)
         menu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Open Zinc Folder", action: #selector(openVaultFolder), keyEquivalent: "")
         menu.addItem(withTitle: "Choose Zinc Folder…", action: #selector(chooseVaultFolder), keyEquivalent: "")
+        menu.addItem(withTitle: "Reindex from Vault…", action: #selector(reindexFromVault), keyEquivalent: "")
+        menu.addItem(withTitle: "Export Archive…", action: #selector(exportArchive), keyEquivalent: "")
+        menu.addItem(withTitle: "Import Archive…", action: #selector(importArchive), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Clear All Clips", action: #selector(clearClips), keyEquivalent: "")
-        menu.addItem(withTitle: "Open Accessibility Settings", action: #selector(openAccessibility), keyEquivalent: "")
-        menu.addItem(.separator())
+
+        if !shiftMonitor.isBlockedByAccessibility {
+            menu.addItem(withTitle: "Open Accessibility Settings", action: #selector(openAccessibility), keyEquivalent: "")
+            menu.addItem(.separator())
+        }
+
+        menu.addItem(withTitle: "About Zinc", action: #selector(showAbout), keyEquivalent: "")
         menu.addItem(withTitle: "Quit Zinc", action: #selector(quit), keyEquivalent: "q")
 
-        item.menu = menu
-        statusItem = item
+        statusItem?.menu = menu
     }
 
     private func setupMonitors() {
         shiftMonitor.onDoubleShift = { [weak self] in
-            self?.updateStatusTooltip()
+            self?.updateStatusItemAppearance()
         }
         shiftMonitor.onMonitoringBecameActive = {
             SaveHUD.showMonitorActive()
+            // First Accessibility grant — offer launch-at-login with an explicit prompt.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                LaunchAtLoginController.shared.promptIfAppropriate()
+            }
         }
         shiftMonitor.start()
 
@@ -130,7 +181,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.updateStatusTooltip()
+            self?.updateStatusItemAppearance()
+        }
+
+        NotificationCenter.default.addObserver(
+            forName: .zincMonitoringStateDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.rebuildStatusMenu()
+            self?.updateStatusItemAppearance()
         }
     }
 
@@ -140,7 +200,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.updateStatusTooltip()
+            self?.updateStatusItemAppearance()
         }
 
         NotificationCenter.default.addObserver(
@@ -158,10 +218,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ) { [weak self] _ in
             self?.showSettings()
         }
+
+        NotificationCenter.default.addObserver(
+            forName: .zincReindexFromVault,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.reindexFromVault()
+        }
+        NotificationCenter.default.addObserver(
+            forName: .zincExportArchive,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.exportArchive()
+        }
+        NotificationCenter.default.addObserver(
+            forName: .zincImportArchive,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.importArchive()
+        }
+
     }
 
     @objc private func showPanel() {
         ClipPanelController.shared.openPanel()
+    }
+
+    @objc private func showAbout(_ sender: Any?) {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"
+        let repoURL = URL(string: "https://github.com/Zurmely/zinc")!
+        let credits = NSAttributedString(
+            string: repoURL.absoluteString,
+            attributes: [
+                .link: repoURL,
+                .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
+                .foregroundColor: NSColor.linkColor,
+            ]
+        )
+
+        NSApp.orderFrontStandardAboutPanel(options: [
+            .applicationVersion: version,
+            .version: build,
+            .credits: credits,
+        ])
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     @objc private func showSettings() {
@@ -218,22 +322,98 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+
+    @objc private func exportArchive() {
+        _ = VaultSettings.ensureVaultExists(reportFailure: true)
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.zip]
+        panel.canCreateDirectories = true
+        panel.nameFieldStringValue = "Zinc-Export.zip"
+        panel.message = "Export your Markdown vault and clip index as a zip archive."
+        panel.prompt = "Export"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try ClipStore.shared.exportArchive(to: url)
+            let done = NSAlert()
+            done.messageText = "Export Complete"
+            done.informativeText = "Saved archive to \(url.lastPathComponent)."
+            done.alertStyle = .informational
+            done.addButton(withTitle: "OK")
+            done.runModal()
+        } catch {
+            ErrorReporter.report(.archiveFailed(error))
+        }
+    }
+
+    @objc private func importArchive() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.zip]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.message = "Import a Zinc archive (vault + clips.json)."
+        panel.prompt = "Import"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let confirm = NSAlert()
+        confirm.messageText = "Import Archive?"
+        confirm.informativeText = "This replaces your current clip index and vault files with the archive contents."
+        confirm.alertStyle = .warning
+        confirm.addButton(withTitle: "Import")
+        confirm.addButton(withTitle: "Cancel")
+        guard confirm.runModal() == .alertFirstButtonReturn else { return }
+        do {
+            let count = try ClipStore.shared.importArchive(from: url)
+            updateStatusItemAppearance()
+            let done = NSAlert()
+            done.messageText = "Import Complete"
+            done.informativeText = "Restored \(count) clip\(count == 1 ? "" : "s") from the archive."
+            done.alertStyle = .informational
+            done.addButton(withTitle: "OK")
+            done.runModal()
+        } catch {
+            ErrorReporter.report(.archiveFailed(error))
+        }
+    }
+
+    @objc private func reindexFromVault() {
+        let alert = NSAlert()
+        alert.messageText = "Reindex from Vault?"
+        alert.informativeText = "Zinc will scan your Markdown vault and rebuild the clip index from front matter. Existing index entries are kept when they share an id with a vault file."
+        alert.alertStyle = .informational
+        alert.addButton(withTitle: "Reindex")
+        alert.addButton(withTitle: "Cancel")
+
+        if alert.runModal() == .alertFirstButtonReturn {
+            let count = ClipStore.shared.reindexFromVault()
+            updateStatusItemAppearance()
+            let done = NSAlert()
+            done.messageText = count == 1 ? "1 clip indexed" : "\(count) clips indexed"
+            done.informativeText = "Clip history was rebuilt from Markdown files in your Zinc folder."
+            done.alertStyle = .informational
+            done.addButton(withTitle: "OK")
+            done.runModal()
+        }
+    }
+
     @objc private func clearClips() {
         let alert = NSAlert()
         alert.messageText = "Clear all saved clips?"
-        alert.informativeText = "This cannot be undone. Exported Markdown files will be moved to the Trash."
-        alert.alertStyle = .warning
-        alert.addButton(withTitle: "Clear")
+        alert.informativeText = "This cannot be undone from Zinc. Exported Markdown files will be moved to the Trash. Index entries will be permanently removed."
+        alert.alertStyle = .critical
+        alert.addButton(withTitle: "Clear All Clips")
         alert.addButton(withTitle: "Cancel")
 
         if alert.runModal() == .alertFirstButtonReturn {
             ClipStore.shared.clear()
-            updateStatusTooltip()
+            updateStatusItemAppearance()
         }
     }
 
     @objc private func openAccessibility() {
         Permissions.openAccessibilitySettings()
+    }
+
+    @objc private func fixAccessibility() {
+        Permissions.showAccessibilityAlert()
     }
 
     @objc private func quit() {
@@ -251,6 +431,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func restartShiftMonitor() {
         shiftMonitor.stop()
         shiftMonitor.start()
+        rebuildStatusMenu()
+        updateStatusItemAppearance()
     }
 
     private func showHotKeyRegistrationAlert(_ message: String) {
@@ -289,17 +471,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func updateStatusTooltip() {
+    private func updateStatusItemAppearance() {
+        guard let button = statusItem?.button else { return }
+
+        let blocked = shiftMonitor.isBlockedByAccessibility
+        button.image = Self.menuBarImage(blocked: blocked)
+        button.image?.isTemplate = true
+
+        if blocked {
+            button.toolTip = "Zinc — Double-Shift inactive (Accessibility permission needed)"
+            return
+        }
+
         if VaultSettings.lastHealthError != nil {
-            statusItem?.button?.toolTip = "Zinc — vault unavailable (\(VaultSettings.vaultURL.path))"
+            button.toolTip = "Zinc — vault unavailable (\(VaultSettings.vaultURL.path))"
             return
         }
 
         let count = ClipStore.shared.clips.count
-        statusItem?.button?.toolTip = count == 1 ? "Zinc — 1 clip saved" : "Zinc — \(count) clips saved"
+        button.toolTip = count == 1 ? "Zinc — 1 clip saved" : "Zinc — \(count) clips saved"
     }
 
-    private static func menuBarImage() -> NSImage {
+    private static func menuBarImage(blocked: Bool) -> NSImage {
+        if blocked,
+           let warning = NSImage(
+            systemSymbolName: "exclamationmark.triangle",
+            accessibilityDescription: "Zinc — Accessibility needed"
+           ) {
+            warning.isTemplate = true
+            return warning
+        }
+
         if let url = Bundle.main.url(forResource: "MenubarIcon", withExtension: "svg"),
            let image = NSImage(contentsOf: url) {
             image.size = NSSize(width: 16, height: 16)

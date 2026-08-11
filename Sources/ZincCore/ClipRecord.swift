@@ -31,6 +31,7 @@ enum ClipRecord {
         } else {
             record["pageTitle"] = nil
         }
+        record["isPinned"] = clip.isPinned as CKRecordValue
         return record
     }
 
@@ -46,6 +47,14 @@ enum ClipRecord {
         }
 
         let modifiedAt = record["modifiedAt"] as? Date ?? savedAt
+        let isPinned: Bool
+        if let flag = record["isPinned"] as? Bool {
+            isPinned = flag
+        } else if let number = record["isPinned"] as? NSNumber {
+            isPinned = number.boolValue
+        } else {
+            isPinned = false
+        }
         return Clip(
             id: id,
             text: text,
@@ -55,7 +64,8 @@ enum ClipRecord {
             bundleID: bundleID,
             pageURL: record["pageURL"] as? String,
             pageTitle: record["pageTitle"] as? String,
-            markdownPath: nil
+            markdownPath: nil,
+            isPinned: isPinned
         )
     }
 }
