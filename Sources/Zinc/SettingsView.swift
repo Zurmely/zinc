@@ -24,6 +24,7 @@ struct SettingsView: View {
             holdDurationSection
             excludedAppsSection
             exportSection
+            vaultMaintenanceSection
             debugSection
         }
         .formStyle(.grouped)
@@ -269,6 +270,33 @@ struct SettingsView: View {
                 .fixedSize(horizontal: false, vertical: true)
         } header: {
             Text("Excluded Apps")
+        }
+    }
+
+
+    private var vaultMaintenanceSection: some View {
+        Section {
+            Button("Reindex from Vault…") {
+                NotificationCenter.default.post(name: .zincReindexFromVault, object: nil)
+            }
+            Button("Export Archive…") {
+                NotificationCenter.default.post(name: .zincExportArchive, object: nil)
+            }
+            Button("Import Archive…") {
+                NotificationCenter.default.post(name: .zincImportArchive, object: nil)
+            }
+
+            Text("Reindex rebuilds clips.json from Markdown front matter (merge by id). Export packs the vault plus index; import restores both.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Text("Zinc does not watch the vault for external edits (for example in Obsidian). After changing Markdown files outside Zinc, use Reindex from Vault to refresh the panel.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        } header: {
+            Text("Vault")
         }
     }
 

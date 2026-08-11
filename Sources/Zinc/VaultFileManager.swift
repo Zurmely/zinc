@@ -4,6 +4,44 @@ import ZincCore
 enum VaultFileManager {
     private static let queue = DispatchQueue(label: "com.zurmely.zinc.vault-trash")
 
+    /// Copies every item under `sourceVault` into `destinationVault`, overwriting conflicts.
+    static func copyVaultContents(
+        from sourceVault: URL,
+        to destinationVault: URL,
+        fileManager: FileManager = .default
+    ) throws {
+        try fileManager.createDirectory(at: destinationVault, withIntermediateDirectories: true)
+        let contents = try fileManager.contentsOfDirectory(
+            at: sourceVault,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        )
+        for item in contents {
+            let destination = destinationVault.appendingPathComponent(item.lastPathComponent)
+            if fileManager.fileExists(atPath: destination.path) {
+                try fileManager.removeItem(at: destination)
+            }
+            try fileManager.copyItem(at: item, to: destination)
+        }
+    }
+
+    /// Removes all non-hidden items inside the vault root (does not delete the root itself).
+    static func clearVaultContents(
+        at vaultURL: URL,
+        fileManager: FileManager = .default
+    ) throws {
+        guard fileManager.fileExists(atPath: vaultURL.path) else { return }
+        let contents = try fileManager.contentsOfDirectory(
+            at: vaultURL,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        )
+        for item in contents {
+            try fileManager.removeItem(at: item)
+        }
+    }
+
+
     static func trashInBackground(markdownPaths: [String]) {
         guard !markdownPaths.isEmpty else { return }
         queue.async {

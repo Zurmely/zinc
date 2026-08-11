@@ -4,6 +4,7 @@ enum ZincError: Error, LocalizedError, Equatable {
     case vaultUnavailable(path: String, message: String)
     case vaultNotWritable(path: String, message: String)
     case exportDirectoryFailed(message: String)
+    case archiveFailed(message: String)
     case markdownWriteFailed(message: String)
     case imageWriteFailed(message: String)
     case indexSaveFailed(message: String)
@@ -23,6 +24,8 @@ enum ZincError: Error, LocalizedError, Equatable {
             return "Vault not writable at \(path): \(message)"
         case .exportDirectoryFailed(let message):
             return "Failed to create export directory: \(message)"
+        case .archiveFailed(let message):
+            return message
         case .markdownWriteFailed(let message):
             return "Failed to write markdown: \(message)"
         case .imageWriteFailed(let message):
@@ -49,6 +52,8 @@ enum ZincError: Error, LocalizedError, Equatable {
             return "Couldn't load clips"
         case .trashFailed:
             return "Couldn't move to Trash"
+        case .archiveFailed:
+            return "Couldn't complete archive"
         }
     }
 
@@ -72,7 +77,13 @@ enum ZincError: Error, LocalizedError, Equatable {
             return .openSettings
         case .trashFailed:
             return .chooseVaultFolder
+        case .archiveFailed:
+            return nil
         }
+    }
+
+    static func archiveFailed(_ underlying: Error) -> ZincError {
+        .archiveFailed(message: underlying.localizedDescription)
     }
 
     static func vaultUnavailable(path: String, underlying: Error) -> ZincError {
@@ -112,4 +123,7 @@ extension Notification.Name {
     static let zincVaultHealthDidChange = Notification.Name("ZincVaultHealthDidChange")
     static let zincChooseVaultFolder = Notification.Name("ZincChooseVaultFolder")
     static let zincOpenSettings = Notification.Name("ZincOpenSettings")
+    static let zincReindexFromVault = Notification.Name("ZincReindexFromVault")
+    static let zincExportArchive = Notification.Name("ZincExportArchive")
+    static let zincImportArchive = Notification.Name("ZincImportArchive")
 }

@@ -24,7 +24,7 @@ public enum VaultReindexer {
                   values.isRegularFile == true else { continue }
             guard VaultPathSafety.contains(item, vaultRoot: vaultURL) else { continue }
 
-            if let clip = clip(fromMarkdownAt: item) {
+            if let clip = clip(fromMarkdownAt: item, vaultRoot: vaultURL) {
                 if clipsByID[clip.id] == nil {
                     clipsByID[clip.id] = clip
                 }
@@ -36,7 +36,7 @@ public enum VaultReindexer {
 
     /// Merges vault-derived clips into an existing index by `id`. Vault entries
     /// fill gaps; existing index entries win on conflict so in-memory edits aren't
-    /// clobbered.
+    /// clobbered. Idempotent when run repeatedly with the same inputs.
     public static func merge(existing: [Clip], fromVault vaultClips: [Clip]) -> [Clip] {
         var byID = Dictionary(uniqueKeysWithValues: vaultClips.map { ($0.id, $0) })
         for clip in existing {
@@ -47,9 +47,15 @@ public enum VaultReindexer {
 
     // MARK: - Parsing
 
-    public static func clip(fromMarkdownAt url: URL) -> Clip? {
+    public static func clip(fromMarkdownAt url: URL, vaultRoot: URL) -> Clip? {
         guard let contents = try? String(contentsOf: url, encoding: .utf8) else { return nil }
-        return clip(fromMarkdown: contents, markdownPath: url.path)
+        let storedPath: String
+        if let relative = VaultPathSafety.relativePath(of: url, to: vaultRoot), !relative.isEmpty {
+            storedPath = relative
+        } else {
+            storedPath = url.path
+        }
+        return clip(fromMarkdown: contents, markdownPath: storedPath)
     }
 
     public static func clip(fromMarkdown contents: String, markdownPath: String) -> Clip? {

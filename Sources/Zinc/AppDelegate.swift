@@ -112,6 +112,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: "Open Zinc Folder", action: #selector(openVaultFolder), keyEquivalent: "")
         menu.addItem(withTitle: "Choose Zinc Folder…", action: #selector(chooseVaultFolder), keyEquivalent: "")
         menu.addItem(withTitle: "Reindex from Vault…", action: #selector(reindexFromVault), keyEquivalent: "")
+        menu.addItem(withTitle: "Export Archive…", action: #selector(exportArchive), keyEquivalent: "")
+        menu.addItem(withTitle: "Import Archive…", action: #selector(importArchive), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Clear All Clips", action: #selector(clearClips), keyEquivalent: "")
 
@@ -284,6 +286,58 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+
+    @objc private func exportArchive() {
+        _ = VaultSettings.ensureVaultExists(reportFailure: true)
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.zip]
+        panel.canCreateDirectories = true
+        panel.nameFieldStringValue = "Zinc-Export.zip"
+        panel.message = "Export your Markdown vault and clip index as a zip archive."
+        panel.prompt = "Export"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try ClipStore.shared.exportArchive(to: url)
+            let done = NSAlert()
+            done.messageText = "Export Complete"
+            done.informativeText = "Saved archive to \(url.lastPathComponent)."
+            done.alertStyle = .informational
+            done.addButton(withTitle: "OK")
+            done.runModal()
+        } catch {
+            ErrorReporter.report(.archiveFailed(error))
+        }
+    }
+
+    @objc private func importArchive() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.zip]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.message = "Import a Zinc archive (vault + clips.json)."
+        panel.prompt = "Import"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let confirm = NSAlert()
+        confirm.messageText = "Import Archive?"
+        confirm.informativeText = "This replaces your current clip index and vault files with the archive contents."
+        confirm.alertStyle = .warning
+        confirm.addButton(withTitle: "Import")
+        confirm.addButton(withTitle: "Cancel")
+        guard confirm.runModal() == .alertFirstButtonReturn else { return }
+        do {
+            let count = try ClipStore.shared.importArchive(from: url)
+            updateStatusItemAppearance()
+            let done = NSAlert()
+            done.messageText = "Import Complete"
+            done.informativeText = "Restored \(count) clip\(count == 1 ? "" : "s") from the archive."
+            done.alertStyle = .informational
+            done.addButton(withTitle: "OK")
+            done.runModal()
+        } catch {
+            ErrorReporter.report(.archiveFailed(error))
+        }
+    }
+
     @objc private func reindexFromVault() {
         let alert = NSAlert()
         alert.messageText = "Reindex from Vault?"
@@ -329,6 +383,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func quit() {
         NSApp.terminate(nil)
     }
+
+        NotificationCenter.default.addObserver(
+            forName: .zincReindexFromVault,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.reindexFromVault()
+        }
+        NotificationCenter.default.addObserver(
+            forName: .zincExportArchive,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.exportArchive()
+        }
+        NotificationCenter.default.addObserver(
+            forName: .zincImportArchive,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.importArchive()
+        }
 
     private func registerPanelHotKey() {
         let hotKey = ShortcutSettings.shared.panelHotKey

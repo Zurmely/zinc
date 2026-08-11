@@ -272,6 +272,29 @@ final class ClipStore: ObservableObject {
         return clips.count
     }
 
+
+    func exportArchive(to destinationZIP: URL) throws {
+        try VaultArchive.export(
+            indexURL: fileURL,
+            vaultURL: VaultSettings.vaultURL,
+            to: destinationZIP
+        )
+    }
+
+    @discardableResult
+    func importArchive(from zipURL: URL) throws -> Int {
+        let imported = try VaultArchive.importArchive(
+            from: zipURL,
+            indexURL: fileURL,
+            vaultURL: VaultSettings.vaultURL
+        )
+        clips = imported
+        _ = save()
+        NotificationCenter.default.post(name: .clipsDidChange, object: nil)
+        return imported.count
+    }
+
+
     /// Clears the recovery offer without restoring — user chose to start empty.
     /// The quarantined corrupt file is left untouched on disk.
     func dismissRecoveryOffer() {
