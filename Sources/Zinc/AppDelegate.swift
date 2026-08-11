@@ -3,7 +3,7 @@ import Carbon.HIToolbox
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
-    private let shiftMonitor = ShiftShiftMonitor()
+    private let shiftMonitor = ShiftShiftMonitor.shared
     private let hotKeyCenter = HotKeyCenter()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -13,7 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         observeVaultHealth()
         // Verify vault writability at launch so a missing/unmounted drive is visible immediately.
         _ = VaultSettings.ensureVaultExists(reportFailure: true)
-        updateStatusTooltip()
+        updateStatusItemAppearance()
         // Ask for Accessibility after monitors are wired (alert is async, single dialog).
         Permissions.requestAccessibilityIfNeeded()
         // Offer recovery if clips.json was corrupt (quarantined on load).
@@ -73,13 +73,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.isVisible = true
 
         if let button = item.button {
-            let image = Self.menuBarImage()
-            button.image = image
-            button.image?.isTemplate = true
             button.setAccessibilityTitle("Zinc")
         }
 
+        statusItem = item
+        rebuildStatusMenu()
+        updateStatusItemAppearance()
+    }
+
+    private func rebuildStatusMenu() {
         let menu = NSMenu()
+
+        if shiftMonitor.isBlockedByAccessibility {
+            let status = NSMenuItem(
+                title: "Double-Shift inactive — Accessibility permission needed",
+                action: nil,
+                keyEquivalent: ""
+            )
+            status.isEnabled = false
+            menu.addItem(status)
+
+            menu.addItem(
+                withTitle: "Grant Accessibility Permission…",
+                action: #selector(fixAccessibility),
+                keyEquivalent: ""
+            )
+            menu.addItem(.separator())
+        }
+
         let panelItem = menu.addItem(withTitle: "Show Saved Clips", action: #selector(showPanel), keyEquivalent: "")
         applyPanelShortcut(to: panelItem)
         menu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: "")
@@ -89,17 +110,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: "Reindex from Vault…", action: #selector(reindexFromVault), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Clear All Clips", action: #selector(clearClips), keyEquivalent: "")
-        menu.addItem(withTitle: "Open Accessibility Settings", action: #selector(openAccessibility), keyEquivalent: "")
-        menu.addItem(.separator())
+
+        if !shiftMonitor.isBlockedByAccessibility {
+            menu.addItem(withTitle: "Open Accessibility Settings", action: #selector(openAccessibility), keyEquivalent: "")
+            menu.addItem(.separator())
+        }
+
         menu.addItem(withTitle: "Quit Zinc", action: #selector(quit), keyEquivalent: "q")
 
-        item.menu = menu
-        statusItem = item
+        statusItem?.menu = menu
     }
 
     private func setupMonitors() {
         shiftMonitor.onDoubleShift = { [weak self] in
-            self?.updateStatusTooltip()
+            self?.updateStatusItemAppearance()
         }
         shiftMonitor.onMonitoringBecameActive = {
             SaveHUD.showMonitorActive()
@@ -133,7 +157,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.updateStatusTooltip()
+            self?.updateStatusItemAppearance()
+        }
+
+        NotificationCenter.default.addObserver(
+            forName: .zincMonitoringStateDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.rebuildStatusMenu()
+            self?.updateStatusItemAppearance()
         }
     }
 
@@ -143,7 +176,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.updateStatusTooltip()
+            self?.updateStatusItemAppearance()
         }
 
         NotificationCenter.default.addObserver(
@@ -251,12 +284,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         if alert.runModal() == .alertFirstButtonReturn {
             ClipStore.shared.clear()
-            updateStatusTooltip()
+            updateStatusItemAppearance()
         }
     }
 
     @objc private func openAccessibility() {
         Permissions.openAccessibilitySettings()
+    }
+
+    @objc private func fixAccessibility() {
+        Permissions.showAccessibilityAlert()
     }
 
     @objc private func quit() {
@@ -274,6 +311,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func restartShiftMonitor() {
         shiftMonitor.stop()
         shiftMonitor.start()
+        rebuildStatusMenu()
+        updateStatusItemAppearance()
     }
 
     private func showHotKeyRegistrationAlert(_ message: String) {
@@ -312,17 +351,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func updateStatusTooltip() {
+    private func updateStatusItemAppearance() {
+        guard let button = statusItem?.button else { return }
+
+        let blocked = shiftMonitor.isBlockedByAccessibility
+        button.image = Self.menuBarImage(blocked: blocked)
+        button.image?.isTemplate = true
+
+        if blocked {
+            button.toolTip = "Zinc — Double-Shift inactive (Accessibility permission needed)"
+            return
+        }
+
         if VaultSettings.lastHealthError != nil {
-            statusItem?.button?.toolTip = "Zinc — vault unavailable (\(VaultSettings.vaultURL.path))"
+            button.toolTip = "Zinc — vault unavailable (\(VaultSettings.vaultURL.path))"
             return
         }
 
         let count = ClipStore.shared.clips.count
-        statusItem?.button?.toolTip = count == 1 ? "Zinc — 1 clip saved" : "Zinc — \(count) clips saved"
+        button.toolTip = count == 1 ? "Zinc — 1 clip saved" : "Zinc — \(count) clips saved"
     }
 
-    private static func menuBarImage() -> NSImage {
+    private static func menuBarImage(blocked: Bool) -> NSImage {
+        if blocked,
+           let warning = NSImage(
+            systemSymbolName: "exclamationmark.triangle",
+            accessibilityDescription: "Zinc — Accessibility needed"
+           ) {
+            warning.isTemplate = true
+            return warning
+        }
+
         if let url = Bundle.main.url(forResource: "MenubarIcon", withExtension: "svg"),
            let image = NSImage(contentsOf: url) {
             image.size = NSSize(width: 16, height: 16)
