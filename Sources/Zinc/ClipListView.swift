@@ -6,6 +6,7 @@ struct ClipListView: View {
     @ObservedObject var viewModel: ClipPanelViewModel
     @ObservedObject private var store = ClipStore.shared
     @ObservedObject private var previewStore = MarkdownPreviewStore.shared
+    @ObservedObject private var shiftMonitor = ShiftShiftMonitor.shared
     @FocusState private var searchFocused: Bool
     @AppStorage("zinc.shortcutsHelpExpanded") private var shortcutsHelpExpanded = false
 
@@ -73,6 +74,38 @@ struct ClipListView: View {
     }
 
     private var emptyState: some View {
+        Group {
+            if store.clips.isEmpty && shiftMonitor.isBlockedByAccessibility {
+                accessibilityEmptyState
+            } else {
+                defaultEmptyState
+            }
+        }
+    }
+
+    private var accessibilityEmptyState: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "exclamationmark.triangle")
+                .font(.system(size: 28))
+                .foregroundStyle(.secondary)
+            Text("Accessibility permission needed")
+                .font(.headline)
+                .foregroundStyle(.secondary)
+            Text("Zinc can’t detect double-Shift until Accessibility is granted.")
+                .font(.caption)
+                .foregroundStyle(.tertiary)
+                .multilineTextAlignment(.center)
+            Button("Open Accessibility Settings") {
+                Permissions.openAccessibilitySettings()
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding()
+    }
+
+    private var defaultEmptyState: some View {
         VStack(spacing: 8) {
             Image(systemName: "tray")
                 .font(.system(size: 28))
