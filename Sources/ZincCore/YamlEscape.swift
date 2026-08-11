@@ -13,6 +13,16 @@ public enum YamlEscape {
         return value
     }
 
+    /// Inverse of `escape` for double-quoted YAML 1.2 scalars.
+    /// Strips exactly one enclosing quote pair when present, then unescapes.
+    public static func unescape(_ value: String) -> String {
+        guard value.count >= 2, value.first == "\"", value.last == "\"" else {
+            return value
+        }
+        let inner = value.dropFirst().dropLast()
+        return unescapeDoubleQuoted(String(inner))
+    }
+
     private static func needsQuoting(_ value: String) -> Bool {
         if value.isEmpty { return true }
         if let first = value.first, indicatorPrefixes.contains(first) { return true }
@@ -44,6 +54,67 @@ public enum YamlEscape {
                 } else {
                     result.append(char)
                 }
+            }
+        }
+        return result
+    }
+
+    private static func unescapeDoubleQuoted(_ value: String) -> String {
+        var result = ""
+        var index = value.startIndex
+        while index < value.endIndex {
+            let char = value[index]
+            if char != "\\" {
+                result.append(char)
+                index = value.index(after: index)
+                continue
+            }
+
+            let next = value.index(after: index)
+            guard next < value.endIndex else {
+                result.append("\\")
+                break
+            }
+
+            switch value[next] {
+            case "\\":
+                result.append("\\")
+                index = value.index(after: next)
+            case "\"":
+                result.append("\"")
+                index = value.index(after: next)
+            case "n":
+                result.append("\n")
+                index = value.index(after: next)
+            case "r":
+                result.append("\r")
+                index = value.index(after: next)
+            case "t":
+                result.append("\t")
+                index = value.index(after: next)
+            case "u":
+                let hexStart = value.index(after: next)
+                if value.distance(from: hexStart, to: value.endIndex) >= 4 {
+                    let hexEnd = value.index(hexStart, offsetBy: 4)
+                    let hex = String(value[hexStart..<hexEnd])
+                    if let code = UInt32(hex, radix: 16),
+                       let scalar = Unicode.Scalar(code) {
+                        result.append(Character(scalar))
+                        index = hexEnd
+                    } else {
+                        result.append("\\")
+                        result.append(value[next])
+                        index = value.index(after: next)
+                    }
+                } else {
+                    result.append("\\")
+                    result.append(value[next])
+                    index = value.index(after: next)
+                }
+            default:
+                result.append("\\")
+                result.append(value[next])
+                index = value.index(after: next)
             }
         }
         return result
